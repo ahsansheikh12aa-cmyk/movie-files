@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Movie Admin</title>
+<style>
+  :root { --bg:#141414; --card:#1f1f1f; --line:#333; --red:#e50914; --txt:#fff; --mute:#9a9a9a; --ok:#46d369; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.4 system-ui, sans-serif; padding:16px; max-width:560px; margin:0 auto; }
+  h1 { font-size:22px; margin:6px 0 2px; color:var(--red); letter-spacing:1px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  p.sub { color:var(--mute); margin:0 0 16px; font-size:14px; }
+  .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:14px; }
+  label { display:block; font-size:13px; color:var(--mute); margin:12px 0 4px; }
+  input[type=text], input[type=password], input[type=number], textarea, select {
+    width:100%; background:#2a2a2a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:11px; font-size:16px; }
+  textarea { min-height:84px; resize:vertical; }
+  input[type=file] { width:100%; color:var(--mute); font-size:14px; }
+  input[type=range] { width:100%; }
+  button { background:var(--red); color:#fff; border:0; border-radius:8px; padding:13px 16px; font-size:16px; font-weight:700; width:100%; margin-top:14px; }
+  button.alt { background:#3a3a3a; }
+  button.small { width:auto; padding:8px 12px; font-size:14px; margin:0; }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:10px; }
+  .row > * { flex:1; }
+  .check { display:flex; align-items:center; gap:8px; margin-top:12px; color:var(--txt); font-size:15px; }
+  .check input { width:20px; height:20px; }
+  .previews { display:flex; gap:12px; align-items:flex-start; margin-top:10px; }
+  .previews canvas { background:#000; border-radius:6px; max-width:48%; height:auto; }
+  .log { font-family:ui-monospace, monospace; font-size:13px; white-space:pre-wrap; color:#ccc; max-height:240px; overflow:auto; background:#101010; border-radius:8px; padding:10px; margin-top:12px; }
+  .bar { height:8px; background:#333; border-radius:4px; overflow:hidden; margin-top:10px; display:none; }
+  .bar > div { height:100%; width:0; background:var(--red); transition:width .2s; }
+  .ok { color:var(--ok); } .err { color:#ff6b6b; }
+  .item { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .item:first-child { border-top:0; }
+  .item .t { flex:1; min-width:0; }
+  .item .t b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item .t span { color:var(--mute); font-size:12px; }
+  .hide { display:none; }
+  a { color:#6cb6ff; }
+  .tip { font-size:13px; color:var(--mute); margin-top:6px; }
+</style>
+</head>
+<body>
+<h1>MOVIE ADMIN</h1>
+<p class="sub">Add movies to your app from this phone. Only you can use this: it needs your GitHub token.</p>
+
+<!-- STEP 1: token -->
+<div class="card" id="tokenCard">
+  <h2>1. GitHub token</h2>
+  <div id="tokenOut" class="hide">
+    <div class="ok">Token saved on this phone.</div>
+    <button class="alt small" id="forgetBtn" style="margin-top:10px">Forget token</button>
+  </div>
+  <div id="tokenIn">
+    <label for="tok">Paste your token (github_pat_...)</label>
+    <input type="password" id="tok" autocomplete="off" placeholder="github_pat_...">
+    <button id="saveTok">Save token</button>
+    <div class="tip">The token stays only in this browser on this phone. It needs "Contents: Read and write" on the repos <b>movie-app</b> and <b>movie-files</b>.</div>
+  </div>
+</div>
+
+<!-- STEP 2: new movie -->
+<div class="card" id="formCard">
+  <h2>2. New movie</h2>
+
+  <label for="title">Title *</label>
+  <input type="text" id="title" placeholder="Movie name">
+
+  <label for="desc">Description</label>
+  <textarea id="desc" placeholder="Short story of the movie"></textarea>
+
+  <div class="row">
+    <div>
+      <label for="cat">Category</label>
+      <input type="text" id="cat" value="Movies" placeholder="Drama">
+    </div>
+    <div>
+      <label for="year">Year</label>
+      <input type="text" id="year" placeholder="2026">
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label for="runtime">Length (optional)</label>
+      <input type="text" id="runtime" placeholder="1h 32m">
+    </div>
+    <div>
+      <label for="lic">License</label>
+      <input type="text" id="lic" value="My own movie">
+    </div>
+  </div>
+
+  <label class="check"><input type="checkbox" id="feat"> Show in the big banner on Home</label>
+
+  <label for="video">Video file (.mp4) *</label>
+  <input type="file" id="video" accept="video/mp4,video/*">
+  <div class="tip" id="videoInfo"></div>
+
+  <label for="pic">Poster picture (any photo, I will crop it tall)</label>
+  <input type="file" id="pic" accept="image/*">
+  <div id="frameBox" class="hide">
+    <label for="frameRange">Or take a picture from the video</label>
+    <input type="range" id="frameRange" min="0" max="100" value="10">
+    <button class="alt small" id="frameBtn" type="button">Use this frame</button>
+  </div>
+
+  <label for="pic2">Wide banner picture (optional)</label>
+  <input type="file" id="pic2" accept="image/*">
+  <div class="tip">If you skip it, the poster is used everywhere.</div>
+
+  <div class="previews">
+    <canvas id="pvPoster" width="200" height="300"></canvas>
+    <canvas id="pvBack" width="320" height="180"></canvas>
+  </div>
+
+  <button id="go">Upload &amp; add movie</button>
+  <div class="bar" id="bar"><div id="barFill"></div></div>
+  <div class="log hide" id="log"></div>
+</div>
+
+<!-- STEP 3: list -->
+<div class="card">
+  <h2>Movies in the app</h2>
+  <div id="list" class="tip">Save your token to load the list.</div>
+</div>
+
+<script>
+// ---------------------------------------------------------------------
+// SETTINGS (already filled for your account)
+// ---------------------------------------------------------------------
+const OWNER = 'ahsansheikh12aa-cmyk';
+const APP_REPO = 'movie-app';       // holds movies.json
+const FILES_REPO = 'movie-files';   // holds the videos and pictures
+const TAG = 'v1';                   // release that holds the files
+const MOVIES_PATH = 'movies.json';
+const API = 'https://api.github.com';
+
+// ---------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+let token = '';
+try { token = localStorage.getItem('gh_token') || ''; } catch (e) { token = ''; }
+
+function slugify(s) {
+  return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
+    .trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+}
+
+function utf8ToB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+function b64ToUtf8(b64) {
+  const bin = atob(String(b64).replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function fmtSize(n) {
+  if (n > 1e9) return (n / 1e9).toFixed(2) + ' GB';
+  if (n > 1e6) return (n / 1e6).toFixed(1) + ' MB';
+  return Math.max(1, Math.round(n / 1e3)) + ' KB';
+}
+
+function log(msg, cls) {
+  const el = $('log');
+  el.classList.remove('hide');
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function setBar(p) {
+  $('bar').style.display = p === null ? 'none' : 'block';
+  if (p !== null) $('barFill').style.width = Math.round(p * 100) + '%';
+}
+
+async function gh(path, opts) {
+  opts = opts || {};
+  const res = await fetch(API + path, {
+    method: opts.method || 'GET',
+    headers: Object.assign({
+      'Authorization': 'Bearer ' + token,
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    }, opts.headers || {}),
+    body: opts.body
+  });
+  if (res.status === 204) return null;
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok) {
+    const err = new Error((data && data.message) || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------
+// Token
+// ---------------------------------------------------------------------
+function showToken() {
+  $('tokenIn').classList.toggle('hide', !!token);
+  $('tokenOut').classList.toggle('hide', !token);
+}
+$('saveTok').onclick = () => {
+  const v = $('tok').value.trim();
+  if (!v) return;
+  token = v;
+  try { localStorage.setItem('gh_token', token); } catch (e) { /* ignore */ }
+  $('tok').value = '';
+  showToken();
+  refreshList();
+};
+$('forgetBtn').onclick = () => {
+  token = '';
+  try { localStorage.removeItem('gh_token'); } catch (e) { /* ignore */ }
+  showToken();
+  $('list').textContent = 'Save your token to load the list.';
+};
+
+// ---------------------------------------------------------------------
+// Pictures: crop to poster (2:3) and banner (16:9)
+// ---------------------------------------------------------------------
+let posterBlob = null;
+let backBlob = null;
+let posterSource = null; // image or canvas used for the poster
+
+function drawCover(ctx, src, sw, sh, w, h) {
+  const scale = Math.max(w / sw, h / sh);
+  const dw = sw * scale, dh = sh * scale;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+function renderTo(canvas, src, sw, sh, w, h) {
+  const c = canvas;
+  const ctx = c.getContext('2d');
+  c.width = w; c.height = h;
+  drawCover(ctx, src, sw, sh, w, h);
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+}
+
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, url });
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Cannot read this picture')); };
+    img.src = url;
+  });
+}
+
+async function setPoster(src, sw, sh) {
+  const c = document.createElement('canvas');
+  renderTo(c, src, sw, sh, 600, 900);
+  posterBlob = await canvasToBlob(c);
+  renderTo($('pvPoster'), src, sw, sh, 200, 300);
+  posterSource = { src, sw, sh };
+}
+
+async function setBack(src, sw, sh) {
+  const c = document.createElement('canvas');
+  renderTo(c, src, sw, sh, 1280, 720);
+  backBlob = await canvasToBlob(c);
+  renderTo($('pvBack'), src, sw, sh, 320, 180);
+}
+
+$('pic').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const { img } = await loadImageFile(f);
+    await setPoster(img, img.naturalWidth, img.naturalHeight);
+  } catch (err) { alert(err.message); }
+};
+$('pic2').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const { img } = await loadImageFile(f);
+    await setBack(img, img.naturalWidth, img.naturalHeight);
+  } catch (err) { alert(err.message); }
+};
+
+// frame from the video
+let videoEl = null;
+$('video').onchange = (e) => {
+  const f = e.target.files[0];
+  $('frameBox').classList.add('hide');
+  videoEl = null;
+  if (!f) { $('videoInfo').textContent = ''; return; }
+  $('videoInfo').textContent = f.name + '  (' + fmtSize(f.size) + ')' +
+    (f.size > 2e9 ? '  - TOO BIG: GitHub allows up to 2 GB' : '') +
+    (/\.mp4$/i.test(f.name) ? '' : '  - warning: not an .mp4 file');
+  const v = document.createElement('video');
+  v.muted = true; v.preload = 'metadata'; v.playsInline = true;
+  v.src = URL.createObjectURL(f);
+  v.onloadedmetadata = () => { videoEl = v; $('frameBox').classList.remove('hide'); };
+  v.onerror = () => { videoEl = null; };
+};
+function seekVideo(v, t) {
+  return new Promise((resolve) => {
+    const done = () => { v.removeEventListener('seeked', done); resolve(); };
+    v.addEventListener('seeked', done);
+    v.currentTime = t;
+    setTimeout(done, 4000);
+  });
+}
+$('frameBtn').onclick = async () => {
+  if (!videoEl) return;
+  try {
+    const t = (parseInt($('frameRange').value, 10) / 100) * (videoEl.duration || 0);
+    await seekVideo(videoEl, t);
+    const w = videoEl.videoWidth, h = videoEl.videoHeight;
+    if (!w || !h) throw new Error('This phone cannot read frames of this video');
+    await setPoster(videoEl, w, h);
+    await setBack(videoEl, w, h);
+  } catch (err) { alert(err.message); }
+};
+
+// ---------------------------------------------------------------------
+// GitHub: release assets
+// ---------------------------------------------------------------------
+async function getRelease() {
+  try {
+    return await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases/tags/' + TAG);
+  } catch (e) {
+    if (e.status !== 404) throw e;
+    return await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_name: TAG, name: 'Movies', target_commitish: 'main' })
+    });
+  }
+}
+
+async function deleteAsset(id) {
+  await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases/assets/' + id, { method: 'DELETE' });
+}
+
+function uploadAsset(release, name, blob, contentType, onProgress) {
+  return new Promise((resolve, reject) => {
+    const url = 'https://uploads.github.com/repos/' + OWNER + '/' + FILES_REPO +
+      '/releases/' + release.id + '/assets?name=' + encodeURIComponent(name);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    xhr.setRequestHeader('Accept', 'application/vnd.github+json');
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else {
+        let m = 'Upload failed (HTTP ' + xhr.status + ')';
+        try { m += ': ' + JSON.parse(xhr.responseText).message; } catch (e) { /* ignore */ }
+        reject(new Error(m));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error while uploading. Check your internet and try again.'));
+    xhr.send(blob);
+  });
+}
+
+async function putAsset(release, name, blob, contentType, label) {
+  const existing = (release.assets || []).find((a) => a.name === name);
+  if (existing) {
+    log('Replacing old file ' + name);
+    await deleteAsset(existing.id);
+  }
+  log('Uploading ' + label + ' (' + fmtSize(blob.size) + ')...');
+  setBar(0);
+  await uploadAsset(release, name, blob, contentType, setBar);
+  setBar(1);
+  log(label + ' uploaded', 'ok');
+}
+
+function assetUrl(name) {
+  return 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(name);
+}
+
+// ---------------------------------------------------------------------
+// GitHub: movies.json
+// ---------------------------------------------------------------------
+async function readMovies() {
+  const f = await gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH);
+  const list = JSON.parse(b64ToUtf8(f.content));
+  if (!Array.isArray(list)) throw new Error('movies.json is not a list');
+  return { list, sha: f.sha };
+}
+
+async function writeMovies(list, sha, message) {
+  return gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message,
+      content: utf8ToB64(JSON.stringify(list, null, 2) + '\n'),
+      sha
+    })
+  });
+}
+
+async function changeMovies(mutator, message) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { list, sha } = await readMovies();
+    const next = mutator(list);
+    try {
+      await writeMovies(next, sha, message);
+      return next;
+    } catch (e) {
+      if (e.status === 409 && attempt === 0) continue; // changed meanwhile, retry once
+      throw e;
+    }
+  }
+  throw new Error('Could not save movies.json');
+}
+
+function buildEntry(id, v, urls) {
+  const e = {
+    id,
+    title: v.title,
+    description: v.desc,
+    poster: urls.poster || '',
+    video: urls.video,
+    category: v.cat || 'Movies',
+    year: v.year,
+    license: v.lic,
+    source: '',
+    featured: !!v.feat
+  };
+  if (urls.backdrop) e.backdrop = urls.backdrop;
+  if (v.runtime) e.runtime = v.runtime;
+  return e;
+}
+
+function upsert(list, entry) {
+  const i = list.findIndex((m) => m.id === entry.id);
+  if (i >= 0) { const c = list.slice(); c[i] = entry; return c; }
+  return [entry].concat(list);
+}
+
+// ---------------------------------------------------------------------
+// Main action
+// ---------------------------------------------------------------------
+let busy = false;
+$('go').onclick = async () => {
+  if (busy) return;
+  if (!token) { alert('Save your GitHub token first (step 1).'); return; }
+  const title = $('title').value.trim();
+  const file = $('video').files[0];
+  if (!title) { alert('Please write the title.'); return; }
+  if (!file) { alert('Please choose the video file.'); return; }
+  if (file.size > 2e9) { alert('This video is bigger than 2 GB. GitHub does not allow it.'); return; }
+  const slug = slugify(title) || ('movie-' + Date.now());
+  const v = {
+    title, desc: $('desc').value.trim(), cat: $('cat').value.trim(),
+    year: $('year').value.trim(), runtime: $('runtime').value.trim(),
+    lic: $('lic').value.trim(), feat: $('feat').checked
+  };
+
+  busy = true; $('go').disabled = true;
+  $('log').innerHTML = ''; $('log').classList.add('hide');
+  try {
+    log('Checking GitHub...');
+    const release = await getRelease();
+    const urls = {};
+
+    const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+    const vName = slug + '.' + ext;
+    await putAsset(release, vName, file, file.type || 'video/mp4', 'video');
+    urls.video = assetUrl(vName);
+
+    if (posterBlob) {
+      const pName = slug + '-poster.jpg';
+      await putAsset(release, pName, posterBlob, 'image/jpeg', 'poster');
+      urls.poster = assetUrl(pName);
+    }
+    if (backBlob) {
+      const bName = slug + '-banner.jpg';
+      await putAsset(release, bName, backBlob, 'image/jpeg', 'banner');
+      urls.backdrop = assetUrl(bName);
+    }
+
+    setBar(null);
+    log('Adding the movie to movies.json...');
+    const entry = buildEntry(slug, v, urls);
+    await changeMovies((list) => upsert(list, entry), 'Add movie: ' + title);
+    log('DONE. "' + title + '" is added. Open the app again in about 5 minutes.', 'ok');
+    refreshList();
+  } catch (e) {
+    setBar(null);
+    log('ERROR: ' + e.message, 'err');
+    if (e.status === 401 || e.status === 403) {
+      log('The token may be wrong, expired, or without "Contents: Read and write" for both repos.', 'err');
+    }
+  } finally {
+    busy = false; $('go').disabled = false;
+  }
+};
+
+// ---------------------------------------------------------------------
+// List with delete
+// ---------------------------------------------------------------------
+async function refreshList() {
+  const box = $('list');
+  if (!token) { box.textContent = 'Save your token to load the list.'; return; }
+  box.textContent = 'Loading...';
+  try {
+    const { list } = await readMovies();
+    box.innerHTML = '';
+    if (!list.length) { box.textContent = 'No movies yet.'; return; }
+    list.forEach((m) => {
+      const row = document.createElement('div');
+      row.className = 'item';
+      const t = document.createElement('div');
+      t.className = 't';
+      const b = document.createElement('b'); b.textContent = m.title || m.id;
+      const s = document.createElement('span');
+      s.textContent = [m.year, m.category].filter(Boolean).join('  -  ');
+      t.appendChild(b); t.appendChild(s);
+      const del = document.createElement('button');
+      del.className = 'alt small'; del.textContent = 'Remove';
+      del.onclick = async () => {
+        if (!confirm('Remove "' + (m.title || m.id) + '" from the app?\n(The video file stays on GitHub.)')) return;
+        del.disabled = true;
+        try {
+          await changeMovies((l) => l.filter((x) => x.id !== m.id), 'Remove movie: ' + (m.title || m.id));
+          refreshList();
+        } catch (e) { alert('Could not remove: ' + e.message); del.disabled = false; }
+      };
+      row.appendChild(t); row.appendChild(del);
+      box.appendChild(row);
+    });
+  } catch (e) {
+    box.textContent = 'Could not load: ' + e.message;
+  }
+}
+
+showToken();
+if (token) refreshList();
+</script>
+</body>
+  </html>
