@@ -1,1 +1,45 @@
+name: Assemble movie
 
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: movie id
+        required: true
+      name:
+        description: final file name
+        required: true
+      branch:
+        description: branch with the parts
+        required: true
+        default: upload-tmp
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+      - name: Join the parts
+        env:
+          SLUG: ${{ inputs.slug }}
+          NAME: ${{ inputs.name }}
+        run: |
+          set -e
+          ls parts/"$SLUG" | head
+          cat parts/"$SLUG"/part-* > "$NAME"
+          ls -l "$NAME"
+      - name: Put it on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ inputs.name }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -e
+          gh release view v1 >/dev/null 2>&1 || gh release create v1 -t Movies -n ""
+          gh release upload v1 "$NAME" --clobber
+          git push origin --delete "$BRANCH"
