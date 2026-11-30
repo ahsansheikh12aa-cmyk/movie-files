@@ -311,7 +311,7 @@ $('video').onchange = (e) => {
   videoEl = null;
   if (!f) { $('videoInfo').textContent = ''; return; }
   $('videoInfo').textContent = f.name + '  (' + fmtSize(f.size) + ')' +
-    (f.size > 2e9 ? '  - TOO BIG: GitHub allows up to 2 GB' : (f.size > 70e6 ? '  - big movie: it will be sent in parts (takes longer)' : '')) +
+    (f.size > 2e9 ? '  - TOO BIG: GitHub allows up to 2 GB' : (f.size > 20 * 1024 * 1024 ? '  - big movie: it will be sent in parts (takes longer)' : '')) +
     (/\.mp4$/i.test(f.name) ? '' : '  - warning: not an .mp4 file');
   const v = document.createElement('video');
   v.muted = true; v.preload = 'metadata'; v.playsInline = true;
@@ -411,9 +411,9 @@ function assetUrl(name) {
 
 
 // ---------------------------------------------------------------------
-// Big movies: send in 40 MB parts, GitHub Actions joins them (assemble.yml)
+// Big movies: send in 20 MB parts, GitHub Actions joins them (assemble.yml)
 // ---------------------------------------------------------------------
-const PART = 40 * 1024 * 1024;
+const PART = 20 * 1024 * 1024;
 const TMP_BRANCH = 'upload-tmp';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -570,7 +570,7 @@ $('go').onclick = async () => {
     } else {
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const vName = slug + '.' + ext;
-      if (file.size > 70e6) {
+      if (file.size > 20 * 1024 * 1024) {
         await bigUpload(file, slug, vName);
         urls.video = 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(vName);
       } else {
