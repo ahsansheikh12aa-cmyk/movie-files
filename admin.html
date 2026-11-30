@@ -98,7 +98,7 @@
 
   <label for="video">Video file (.mp4) *</label>
   <input type="file" id="video" accept="video/mp4,video/*">
-  <div class="tip" id="videoInfo">Up to 70 MB can be uploaded here. For a bigger movie, upload it on the GitHub release page and paste its link below.</div>
+  <div class="tip" id="videoInfo">Any size up to 2 GB. Big movies are sent in parts and take longer. Keep this page open.</div>
 
   <label for="videoUrl">Or paste a video link (for big movies)</label>
   <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
@@ -311,7 +311,7 @@ $('video').onchange = (e) => {
   videoEl = null;
   if (!f) { $('videoInfo').textContent = ''; return; }
   $('videoInfo').textContent = f.name + '  (' + fmtSize(f.size) + ')' +
-    (f.size > 70e6 ? '  - TOO BIG for this page (max 70 MB): use the link box instead' : '') +
+    (f.size > 2e9 ? '  - TOO BIG: GitHub allows up to 2 GB' : (f.size > 70e6 ? '  - big movie: it will be sent in parts (takes longer)' : '')) +
     (/\.mp4$/i.test(f.name) ? '' : '  - warning: not an .mp4 file');
   const v = document.createElement('video');
   v.muted = true; v.preload = 'metadata'; v.playsInline = true;
@@ -409,6 +409,73 @@ function assetUrl(name) {
   return 'https://' + OWNER + '.github.io/' + FILES_REPO + '/media/' + encodeURIComponent(name);
 }
 
+
+// ---------------------------------------------------------------------
+// Big movies: send in 40 MB parts, GitHub Actions joins them (assemble.yml)
+// ---------------------------------------------------------------------
+const PART = 40 * 1024 * 1024;
+const TMP_BRANCH = 'upload-tmp';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function bigUpload(file, slug, vName) {
+  const repo = '/repos/' + OWNER + '/' + FILES_REPO;
+  log('Big movie: ' + fmtSize(file.size) + '. It goes in parts, please keep this page open.');
+  // fresh temporary branch
+  try { await gh(repo + '/git/refs/heads/' + TMP_BRANCH, { method: 'DELETE' }); } catch (e) { /* none yet */ }
+  const main = await gh(repo + '/git/ref/heads/main');
+  await gh(repo + '/git/refs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: 'refs/heads/' + TMP_BRANCH, sha: main.object.sha })
+  });
+  const total = Math.ceil(file.size / PART);
+  for (let i = 0; i < total; i++) {
+    const name = 'parts/' + slug + '/part-' + String(i + 1).padStart(4, '0');
+    const api = repo + '/contents/' + name;
+    const blob = file.slice(i * PART, Math.min(file.size, (i + 1) * PART));
+    log('Part ' + (i + 1) + ' of ' + total + ' (' + fmtSize(blob.size) + ')...');
+    setBar(0);
+    const content = await toB64(blob);
+    let ok = false, last;
+    for (let t = 0; t < 3 && !ok; t++) {
+      try {
+        await sendJson('PUT', 'https://api.github.com' + api,
+          { message: 'part ' + (i + 1), content, branch: TMP_BRANCH }, setBar);
+        ok = true;
+      } catch (e) {
+        last = e;
+        if (e.status === 422) { ok = true; } // this part is already there
+        else await sleep(2000);
+      }
+    }
+    if (!ok) throw last;
+  }
+  setBar(null);
+  log('All parts sent. GitHub is joining them (about 2 to 6 minutes)...');
+  try {
+    await gh(repo + '/actions/workflows/assemble.yml/dispatches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'main', inputs: { slug, name: vName, branch: TMP_BRANCH } })
+    });
+  } catch (e) {
+    if (e.status === 404) throw new Error('assemble.yml is missing in movie-files (.github/workflows/assemble.yml). Ask Claude for the file.');
+    if (e.status === 403) throw new Error('Token needs "Actions: Read and write" permission on movie-files.');
+    throw e;
+  }
+  for (let i = 0; i < 90; i++) { // wait up to 15 minutes
+    await sleep(10000);
+    try {
+      const rel = await gh(repo + '/releases/tags/' + TAG);
+      if ((rel.assets || []).some((a) => a.name === vName && a.state === 'uploaded')) {
+        log('Movie is ready on GitHub', 'ok');
+        return;
+      }
+    } catch (e) { /* keep waiting */ }
+  }
+  throw new Error('Joining took too long. Check movie-files > Actions to see what happened.');
+}
+
 // ---------------------------------------------------------------------
 // GitHub: movies.json
 // ---------------------------------------------------------------------
@@ -482,7 +549,7 @@ $('go').onclick = async () => {
   const link = $('videoUrl').value.trim();
   if (!title) { alert('Please write the title.'); return; }
   if (!file && !link) { alert('Please choose the video file or paste a video link.'); return; }
-  if (!link && file.size > 70e6) { alert('This video is bigger than 70 MB. Upload it on the GitHub release page and paste its link in the link box.'); return; }
+  if (!link && file.size > 2e9) { alert('This video is bigger than 2 GB. GitHub does not allow it.'); return; }
   if (link && !/^https:\/\//.test(link)) { alert('The link must start with https://'); return; }
   const slug = slugify(title) || ('movie-' + Date.now());
   const v = {
@@ -503,8 +570,13 @@ $('go').onclick = async () => {
     } else {
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const vName = slug + '.' + ext;
-      await putAsset(release, vName, file, file.type || 'video/mp4', 'video');
-      urls.video = assetUrl(vName);
+      if (file.size > 70e6) {
+        await bigUpload(file, slug, vName);
+        urls.video = 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(vName);
+      } else {
+        await putAsset(release, vName, file, file.type || 'video/mp4', 'video');
+        urls.video = assetUrl(vName);
+      }
     }
 
     if (posterBlob) {
