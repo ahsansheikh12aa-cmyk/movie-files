@@ -98,7 +98,10 @@
 
   <label for="video">Video file (.mp4) *</label>
   <input type="file" id="video" accept="video/mp4,video/*">
-  <div class="tip" id="videoInfo"></div>
+  <div class="tip" id="videoInfo">Up to 70 MB can be uploaded here. For a bigger movie, upload it on the GitHub release page and paste its link below.</div>
+
+  <label for="videoUrl">Or paste a video link (for big movies)</label>
+  <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
 
   <label for="pic">Poster picture (any photo, I will crop it tall)</label>
   <input type="file" id="pic" accept="image/*">
@@ -308,7 +311,7 @@ $('video').onchange = (e) => {
   videoEl = null;
   if (!f) { $('videoInfo').textContent = ''; return; }
   $('videoInfo').textContent = f.name + '  (' + fmtSize(f.size) + ')' +
-    (f.size > 2e9 ? '  - TOO BIG: GitHub allows up to 2 GB' : '') +
+    (f.size > 70e6 ? '  - TOO BIG for this page (max 70 MB): use the link box instead' : '') +
     (/\.mp4$/i.test(f.name) ? '' : '  - warning: not an .mp4 file');
   const v = document.createElement('video');
   v.muted = true; v.preload = 'metadata'; v.playsInline = true;
@@ -356,44 +359,54 @@ async function deleteAsset(id) {
   await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases/assets/' + id, { method: 'DELETE' });
 }
 
-function uploadAsset(release, name, blob, contentType, onProgress) {
+function toB64(blob) {
   return new Promise((resolve, reject) => {
-    const url = 'https://uploads.github.com/repos/' + OWNER + '/' + FILES_REPO +
-      '/releases/' + release.id + '/assets?name=' + encodeURIComponent(name);
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(new Error('Could not read the file on this phone'));
+    r.readAsDataURL(blob);
+  });
+}
+
+function sendJson(method, url, obj, onProgress) {
+  return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
+    xhr.open(method, url);
     xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     xhr.setRequestHeader('Accept', 'application/vnd.github+json');
-    xhr.setRequestHeader('Content-Type', contentType);
-    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    if (onProgress) xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
       else {
         let m = 'Upload failed (HTTP ' + xhr.status + ')';
         try { m += ': ' + JSON.parse(xhr.responseText).message; } catch (e) { /* ignore */ }
-        reject(new Error(m));
+        const err = new Error(m); err.status = xhr.status; reject(err);
       }
     };
     xhr.onerror = () => reject(new Error('Network error while uploading. Check your internet and try again.'));
-    xhr.send(blob);
+    xhr.send(JSON.stringify(obj));
   });
 }
 
+// Files are stored in the movie-files repo (folder media/) and served by GitHub Pages.
 async function putAsset(release, name, blob, contentType, label) {
-  const existing = (release.assets || []).find((a) => a.name === name);
-  if (existing) {
-    log('Replacing old file ' + name);
-    await deleteAsset(existing.id);
-  }
+  const path = 'media/' + name;
+  const api = '/repos/' + OWNER + '/' + FILES_REPO + '/contents/' + path;
   log('Uploading ' + label + ' (' + fmtSize(blob.size) + ')...');
   setBar(0);
-  await uploadAsset(release, name, blob, contentType, setBar);
+  let sha;
+  try { sha = (await gh(api)).sha; } catch (e) { if (e.status !== 404) throw e; }
+  const content = await toB64(blob);
+  const body = { message: 'Add ' + name, content, branch: 'main' };
+  if (sha) body.sha = sha;
+  await sendJson('PUT', 'https://api.github.com' + api, body, setBar);
   setBar(1);
   log(label + ' uploaded', 'ok');
 }
 
 function assetUrl(name) {
-  return 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(name);
+  return 'https://' + OWNER + '.github.io/' + FILES_REPO + '/media/' + encodeURIComponent(name);
 }
 
 // ---------------------------------------------------------------------
@@ -466,9 +479,11 @@ $('go').onclick = async () => {
   if (!token) { alert('Save your GitHub token first (step 1).'); return; }
   const title = $('title').value.trim();
   const file = $('video').files[0];
+  const link = $('videoUrl').value.trim();
   if (!title) { alert('Please write the title.'); return; }
-  if (!file) { alert('Please choose the video file.'); return; }
-  if (file.size > 2e9) { alert('This video is bigger than 2 GB. GitHub does not allow it.'); return; }
+  if (!file && !link) { alert('Please choose the video file or paste a video link.'); return; }
+  if (!link && file.size > 70e6) { alert('This video is bigger than 70 MB. Upload it on the GitHub release page and paste its link in the link box.'); return; }
+  if (link && !/^https:\/\//.test(link)) { alert('The link must start with https://'); return; }
   const slug = slugify(title) || ('movie-' + Date.now());
   const v = {
     title, desc: $('desc').value.trim(), cat: $('cat').value.trim(),
@@ -480,13 +495,17 @@ $('go').onclick = async () => {
   $('log').innerHTML = ''; $('log').classList.add('hide');
   try {
     log('Checking GitHub...');
-    const release = await getRelease();
+    const release = null;
     const urls = {};
 
-    const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-    const vName = slug + '.' + ext;
-    await putAsset(release, vName, file, file.type || 'video/mp4', 'video');
-    urls.video = assetUrl(vName);
+    if (link) {
+      urls.video = link;
+    } else {
+      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+      const vName = slug + '.' + ext;
+      await putAsset(release, vName, file, file.type || 'video/mp4', 'video');
+      urls.video = assetUrl(vName);
+    }
 
     if (posterBlob) {
       const pName = slug + '-poster.jpg';
@@ -558,4 +577,4 @@ showToken();
 if (token) refreshList();
 </script>
 </body>
-  </html>
+</html>
