@@ -38,6 +38,9 @@
   .item .t { flex:1; min-width:0; }
   .item .t b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .item .t span { color:var(--mute); font-size:12px; }
+  .ep-box { background:#171717; border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:12px; }
+  .ep-card { background:#222; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:10px; }
+  .ep-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
   .hide { display:none; }
   a { color:#6cb6ff; }
   .tip { font-size:13px; color:var(--mute); margin-top:6px; }
@@ -45,7 +48,7 @@
 </head>
 <body>
 <h1>MOVIE ADMIN</h1>
-<p class="sub">Add movies to your app from this phone. Only you can use this: it needs your GitHub token.</p>
+<p class="sub">Add movies or web series to your app from this phone. Only you can use this: it needs your GitHub token.</p>
 
 <!-- STEP 1: token -->
 <div class="card" id="tokenCard">
@@ -62,20 +65,26 @@
   </div>
 </div>
 
-<!-- STEP 2: new movie -->
+<!-- STEP 2: new movie / series -->
 <div class="card" id="formCard">
-  <h2>2. New movie</h2>
+  <h2>2. New movie or web series</h2>
+
+  <label for="mediaType">Type</label>
+  <select id="mediaType">
+    <option value="movie">Movie</option>
+    <option value="series">Web Series (Episodes 1–10+)</option>
+  </select>
 
   <label for="title">Title *</label>
-  <input type="text" id="title" placeholder="Movie name">
+  <input type="text" id="title" placeholder="Movie or series name">
 
   <label for="desc">Description</label>
-  <textarea id="desc" placeholder="Short story of the movie"></textarea>
+  <textarea id="desc" placeholder="Short story"></textarea>
 
   <div class="row">
     <div>
       <label for="cat">Category</label>
-      <input type="text" id="cat" value="Movies" placeholder="Drama">
+      <input type="text" id="cat" value="Movies" placeholder="Web Series">
     </div>
     <div>
       <label for="year">Year</label>
@@ -86,7 +95,7 @@
   <div class="row">
     <div>
       <label for="runtime">Length (optional)</label>
-      <input type="text" id="runtime" placeholder="1h 32m">
+      <input type="text" id="runtime" placeholder="1h 32m or 45m/ep">
     </div>
     <div>
       <label for="lic">License</label>
@@ -96,12 +105,24 @@
 
   <label class="check"><input type="checkbox" id="feat"> Show in the big banner on Home</label>
 
-  <label for="video">Video file (.mp4) *</label>
-  <input type="file" id="video" accept="video/mp4,video/*">
-  <div class="tip" id="videoInfo">Any size up to 2 GB. Big movies are sent in parts and take longer. Keep this page open.</div>
+  <div id="movieVideoSection">
+    <label for="video">Video file (.mp4) *</label>
+    <input type="file" id="video" accept="video/mp4,video/*">
+    <div class="tip" id="videoInfo">Any size up to 2 GB. Big movies are sent in parts and take longer. Keep this page open.</div>
 
-  <label for="videoUrl">Or paste a video link (for big movies)</label>
-  <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
+    <label for="videoUrl">Or paste a video link (for big movies)</label>
+    <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
+  </div>
+
+  <div id="episodesSection" class="ep-box hide">
+    <h2>Episodes</h2>
+    <div class="tip">Add episodes one by one or create Episodes 1–10, then upload or paste a video link for each episode.</div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="alt small" id="addEpBtn">+ Add episode</button>
+      <button type="button" class="alt small" id="add10EpBtn">+ Add Episodes 1–10</button>
+    </div>
+    <div id="episodesList"></div>
+  </div>
 
   <label for="pic">Poster picture (any photo, I will crop it tall)</label>
   <input type="file" id="pic" accept="image/*">
@@ -120,14 +141,14 @@
     <canvas id="pvBack" width="320" height="180"></canvas>
   </div>
 
-  <button id="go">Upload &amp; add movie</button>
+  <button id="go">Upload &amp; save</button>
   <div class="bar" id="bar"><div id="barFill"></div></div>
   <div class="log hide" id="log"></div>
 </div>
 
 <!-- STEP 3: list -->
 <div class="card">
-  <h2>Movies in the app</h2>
+  <h2>Movies &amp; series in the app</h2>
   <div id="list" class="tip">Save your token to load the list.</div>
 </div>
 
@@ -236,11 +257,83 @@ $('forgetBtn').onclick = () => {
 };
 
 // ---------------------------------------------------------------------
+// Episodes UI
+// ---------------------------------------------------------------------
+function renumberEpisodes() {
+  const cards = [...$('episodesList').querySelectorAll('.ep-card')];
+  cards.forEach((card, idx) => {
+    const numInput = card.querySelector('.ep-num');
+    if (numInput && !numInput.dataset.manual) {
+      numInput.value = idx + 1;
+    }
+    card.querySelector('.ep-label').textContent = 'Episode #' + (idx + 1);
+  });
+}
+
+function addEpisodeCard(preset) {
+  preset = preset || {};
+  const idx = $('episodesList').querySelectorAll('.ep-card').length + 1;
+  const num = preset.number != null ? preset.number : idx;
+  const card = document.createElement('div');
+  card.className = 'ep-card';
+  card.innerHTML = `
+    <div class="ep-head">
+      <b class="ep-label">Episode #${idx}</b>
+      <button type="button" class="alt small ep-del">Remove</button>
+    </div>
+    <div class="row">
+      <div>
+        <label>Ep #</label>
+        <input type="number" min="1" class="ep-num" value="${num}">
+      </div>
+      <div>
+        <label>Title</label>
+        <input type="text" class="ep-title" value="${preset.title || ('Episode ' + num)}" placeholder="Episode ${num}">
+      </div>
+      <div>
+        <label>Length</label>
+        <input type="text" class="ep-runtime" value="${preset.runtime || ''}" placeholder="42m">
+      </div>
+    </div>
+    <label>Video file (.mp4)</label>
+    <input type="file" class="ep-file" accept="video/mp4,video/*">
+    <label>Or paste video link</label>
+    <input type="text" class="ep-url" value="${preset.video || ''}" placeholder="https://.../ep${num}.mp4">
+  `;
+  const numEl = card.querySelector('.ep-num');
+  numEl.oninput = () => { numEl.dataset.manual = '1'; };
+  card.querySelector('.ep-del').onclick = () => {
+    card.remove();
+    renumberEpisodes();
+  };
+  $('episodesList').appendChild(card);
+}
+
+$('addEpBtn').onclick = () => addEpisodeCard();
+$('add10EpBtn').onclick = () => {
+  $('episodesList').innerHTML = '';
+  for (let i = 1; i <= 10; i++) {
+    addEpisodeCard({ number: i, title: 'Episode ' + i });
+  }
+};
+
+$('mediaType').onchange = () => {
+  const isSeries = $('mediaType').value === 'series';
+  $('movieVideoSection').classList.toggle('hide', isSeries);
+  $('episodesSection').classList.toggle('hide', !isSeries);
+  if (isSeries && $('episodesList').querySelectorAll('.ep-card').length === 0) {
+    for (let i = 1; i <= 10; i++) {
+      addEpisodeCard({ number: i, title: 'Episode ' + i });
+    }
+  }
+};
+
+// ---------------------------------------------------------------------
 // Pictures: crop to poster (2:3) and banner (16:9)
 // ---------------------------------------------------------------------
 let posterBlob = null;
 let backBlob = null;
-let posterSource = null; // image or canvas used for the poster
+let posterSource = null;
 
 function drawCover(ctx, src, sw, sh, w, h) {
   const scale = Math.max(w / sw, h / sh);
@@ -340,25 +433,8 @@ $('frameBtn').onclick = async () => {
 };
 
 // ---------------------------------------------------------------------
-// GitHub: release assets
+// GitHub: upload & assemble
 // ---------------------------------------------------------------------
-async function getRelease() {
-  try {
-    return await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases/tags/' + TAG);
-  } catch (e) {
-    if (e.status !== 404) throw e;
-    return await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tag_name: TAG, name: 'Movies', target_commitish: 'main' })
-    });
-  }
-}
-
-async function deleteAsset(id) {
-  await gh('/repos/' + OWNER + '/' + FILES_REPO + '/releases/assets/' + id, { method: 'DELETE' });
-}
-
 function toB64(blob) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -389,7 +465,6 @@ function sendJson(method, url, obj, onProgress) {
   });
 }
 
-// Files are stored in the movie-files repo (folder media/) and served by GitHub Pages.
 async function putAsset(release, name, blob, contentType, label) {
   const path = 'media/' + name;
   const api = '/repos/' + OWNER + '/' + FILES_REPO + '/contents/' + path;
@@ -409,18 +484,13 @@ function assetUrl(name) {
   return 'https://' + OWNER + '.github.io/' + FILES_REPO + '/media/' + encodeURIComponent(name);
 }
 
-
-// ---------------------------------------------------------------------
-// Big movies: send in 20 MB parts, GitHub Actions joins them (assemble.yml)
-// ---------------------------------------------------------------------
 const PART = 20 * 1024 * 1024;
 const TMP_BRANCH = 'upload-tmp';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function bigUpload(file, slug, vName) {
   const repo = '/repos/' + OWNER + '/' + FILES_REPO;
-  log('Big movie: ' + fmtSize(file.size) + '. It goes in parts, please keep this page open.');
-  // fresh temporary branch
+  log('Big video: ' + fmtSize(file.size) + '. It goes in parts, please keep this page open.');
   try { await gh(repo + '/git/refs/heads/' + TMP_BRANCH, { method: 'DELETE' }); } catch (e) { /* none yet */ }
   const main = await gh(repo + '/git/ref/heads/main');
   await gh(repo + '/git/refs', {
@@ -444,7 +514,7 @@ async function bigUpload(file, slug, vName) {
         ok = true;
       } catch (e) {
         last = e;
-        if (e.status === 422) { ok = true; } // this part is already there
+        if (e.status === 422) { ok = true; }
         else await sleep(2000);
       }
     }
@@ -459,21 +529,38 @@ async function bigUpload(file, slug, vName) {
       body: JSON.stringify({ ref: 'main', inputs: { slug, name: vName, branch: TMP_BRANCH } })
     });
   } catch (e) {
-    if (e.status === 404) throw new Error('assemble.yml is missing in movie-files (.github/workflows/assemble.yml). Ask Claude for the file.');
+    if (e.status === 404) throw new Error('assemble.yml is missing in movie-files (.github/workflows/assemble.yml).');
     if (e.status === 403) throw new Error('Token needs "Actions: Read and write" permission on movie-files.');
     throw e;
   }
-  for (let i = 0; i < 90; i++) { // wait up to 15 minutes
+  for (let i = 0; i < 90; i++) {
     await sleep(10000);
     try {
       const rel = await gh(repo + '/releases/tags/' + TAG);
       if ((rel.assets || []).some((a) => a.name === vName && a.state === 'uploaded')) {
-        log('Movie is ready on GitHub', 'ok');
+        log('Video is ready on GitHub', 'ok');
         return;
       }
     } catch (e) { /* keep waiting */ }
   }
   throw new Error('Joining took too long. Check movie-files > Actions to see what happened.');
+}
+
+async function resolveVideoSource(file, link, partSlug, baseName, label) {
+  if (link) {
+    if (!/^https:\/\//.test(link)) throw new Error(label + ' link must start with https://');
+    return link;
+  }
+  if (!file) return '';
+  if (file.size > 2e9) throw new Error(label + ' is bigger than 2 GB. GitHub does not allow it.');
+  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+  const vName = baseName + '.' + ext;
+  if (file.size > 20 * 1024 * 1024) {
+    await bigUpload(file, partSlug, vName);
+    return 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(vName);
+  }
+  await putAsset(null, vName, file, file.type || 'video/mp4', label);
+  return assetUrl(vName);
 }
 
 // ---------------------------------------------------------------------
@@ -506,21 +593,22 @@ async function changeMovies(mutator, message) {
       await writeMovies(next, sha, message);
       return next;
     } catch (e) {
-      if (e.status === 409 && attempt === 0) continue; // changed meanwhile, retry once
+      if (e.status === 409 && attempt === 0) continue;
       throw e;
     }
   }
   throw new Error('Could not save movies.json');
 }
 
-function buildEntry(id, v, urls) {
+function buildEntry(id, v, urls, episodes) {
+  const firstEpVideo = (episodes && episodes[0] && episodes[0].video) ? episodes[0].video : '';
   const e = {
     id,
     title: v.title,
     description: v.desc,
     poster: urls.poster || '',
-    video: urls.video,
-    category: v.cat || 'Movies',
+    video: urls.video || firstEpVideo || '',
+    category: v.cat || (episodes && episodes.length ? 'Web Series' : 'Movies'),
     year: v.year,
     license: v.lic,
     source: '',
@@ -528,6 +616,7 @@ function buildEntry(id, v, urls) {
   };
   if (urls.backdrop) e.backdrop = urls.backdrop;
   if (v.runtime) e.runtime = v.runtime;
+  if (episodes && episodes.length) e.episodes = episodes;
   return e;
 }
 
@@ -544,57 +633,91 @@ let busy = false;
 $('go').onclick = async () => {
   if (busy) return;
   if (!token) { alert('Save your GitHub token first (step 1).'); return; }
+  const isSeries = $('mediaType').value === 'series';
   const title = $('title').value.trim();
-  const file = $('video').files[0];
-  const link = $('videoUrl').value.trim();
   if (!title) { alert('Please write the title.'); return; }
-  if (!file && !link) { alert('Please choose the video file or paste a video link.'); return; }
-  if (!link && file.size > 2e9) { alert('This video is bigger than 2 GB. GitHub does not allow it.'); return; }
-  if (link && !/^https:\/\//.test(link)) { alert('The link must start with https://'); return; }
-  const slug = slugify(title) || ('movie-' + Date.now());
+
+  const slug = slugify(title) || ('title-' + Date.now());
   const v = {
-    title, desc: $('desc').value.trim(), cat: $('cat').value.trim(),
-    year: $('year').value.trim(), runtime: $('runtime').value.trim(),
-    lic: $('lic').value.trim(), feat: $('feat').checked
+    title,
+    desc: $('desc').value.trim(),
+    cat: $('cat').value.trim(),
+    year: $('year').value.trim(),
+    runtime: $('runtime').value.trim(),
+    lic: $('lic').value.trim(),
+    feat: $('feat').checked
   };
+
+  let movieFile = null;
+  let movieLink = '';
+  let epCards = [];
+
+  if (!isSeries) {
+    movieFile = $('video').files[0];
+    movieLink = $('videoUrl').value.trim();
+    if (!movieFile && !movieLink) { alert('Please choose the video file or paste a video link.'); return; }
+    if (movieLink && !/^https:\/\//.test(movieLink)) { alert('The link must start with https://'); return; }
+  } else {
+    epCards = [...$('episodesList').querySelectorAll('.ep-card')];
+    if (!epCards.length) { alert('Please add at least one episode.'); return; }
+    for (let i = 0; i < epCards.length; i++) {
+      const f = epCards[i].querySelector('.ep-file').files[0];
+      const u = epCards[i].querySelector('.ep-url').value.trim();
+      if (!f && !u) {
+        alert('Episode #' + (i + 1) + ': choose a video file or paste a link.');
+        return;
+      }
+      if (u && !/^https:\/\//.test(u)) {
+        alert('Episode #' + (i + 1) + ': link must start with https://');
+        return;
+      }
+    }
+  }
 
   busy = true; $('go').disabled = true;
   $('log').innerHTML = ''; $('log').classList.add('hide');
   try {
     log('Checking GitHub...');
-    const release = null;
     const urls = {};
+    const episodes = [];
 
-    if (link) {
-      urls.video = link;
+    if (!isSeries) {
+      urls.video = await resolveVideoSource(movieFile, movieLink, slug, slug, 'movie video');
     } else {
-      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-      const vName = slug + '.' + ext;
-      if (file.size > 20 * 1024 * 1024) {
-        await bigUpload(file, slug, vName);
-        urls.video = 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(vName);
-      } else {
-        await putAsset(release, vName, file, file.type || 'video/mp4', 'video');
-        urls.video = assetUrl(vName);
+      for (let i = 0; i < epCards.length; i++) {
+        const card = epCards[i];
+        const epNum = parseInt(card.querySelector('.ep-num').value, 10) || (i + 1);
+        const epTitle = card.querySelector('.ep-title').value.trim() || ('Episode ' + epNum);
+        const epRuntime = card.querySelector('.ep-runtime').value.trim();
+        const epFile = card.querySelector('.ep-file').files[0];
+        const epUrl = card.querySelector('.ep-url').value.trim();
+        const epSlug = slug + '-ep' + epNum;
+        const finalVideo = await resolveVideoSource(epFile, epUrl, epSlug, epSlug, 'Episode ' + epNum);
+        episodes.push({
+          number: epNum,
+          title: epTitle,
+          runtime: epRuntime,
+          video: finalVideo
+        });
       }
     }
 
     if (posterBlob) {
       const pName = slug + '-poster.jpg';
-      await putAsset(release, pName, posterBlob, 'image/jpeg', 'poster');
+      await putAsset(null, pName, posterBlob, 'image/jpeg', 'poster');
       urls.poster = assetUrl(pName);
     }
     if (backBlob) {
       const bName = slug + '-banner.jpg';
-      await putAsset(release, bName, backBlob, 'image/jpeg', 'banner');
+      await putAsset(null, bName, backBlob, 'image/jpeg', 'banner');
       urls.backdrop = assetUrl(bName);
     }
 
     setBar(null);
-    log('Adding the movie to movies.json...');
-    const entry = buildEntry(slug, v, urls);
-    await changeMovies((list) => upsert(list, entry), 'Add movie: ' + title);
-    log('DONE. "' + title + '" is added. Open the app again in about 5 minutes.', 'ok');
+    log('Saving to movies.json...');
+    const entry = buildEntry(slug, v, urls, episodes);
+    await changeMovies((list) => upsert(list, entry), (isSeries ? 'Add series: ' : 'Add movie: ') + title);
+    log('DONE. "' + title + '" is saved. Open the app again in about 5 minutes.', 'ok');
     refreshList();
   } catch (e) {
     setBar(null);
@@ -617,7 +740,7 @@ async function refreshList() {
   try {
     const { list } = await readMovies();
     box.innerHTML = '';
-    if (!list.length) { box.textContent = 'No movies yet.'; return; }
+    if (!list.length) { box.textContent = 'No items yet.'; return; }
     list.forEach((m) => {
       const row = document.createElement('div');
       row.className = 'item';
@@ -625,7 +748,8 @@ async function refreshList() {
       t.className = 't';
       const b = document.createElement('b'); b.textContent = m.title || m.id;
       const s = document.createElement('span');
-      s.textContent = [m.year, m.category].filter(Boolean).join('  -  ');
+      const epCount = Array.isArray(m.episodes) && m.episodes.length ? (m.episodes.length + ' episodes') : '';
+      s.textContent = [m.year, m.category, epCount].filter(Boolean).join('  -  ');
       t.appendChild(b); t.appendChild(s);
       const del = document.createElement('button');
       del.className = 'alt small'; del.textContent = 'Remove';
@@ -633,7 +757,7 @@ async function refreshList() {
         if (!confirm('Remove "' + (m.title || m.id) + '" from the app?\n(The video file stays on GitHub.)')) return;
         del.disabled = true;
         try {
-          await changeMovies((l) => l.filter((x) => x.id !== m.id), 'Remove movie: ' + (m.title || m.id));
+          await changeMovies((l) => l.filter((x) => x.id !== m.id), 'Remove item: ' + (m.title || m.id));
           refreshList();
         } catch (e) { alert('Could not remove: ' + e.message); del.disabled = false; }
       };
