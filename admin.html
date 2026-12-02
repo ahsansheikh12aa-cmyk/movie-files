@@ -61,7 +61,7 @@
     <label for="tok">Paste your token (github_pat_...)</label>
     <input type="password" id="tok" autocomplete="off" placeholder="github_pat_...">
     <button id="saveTok">Save token</button>
-    <div class="tip">The token stays only in this browser on this phone. It needs "Contents: Read and write" on the repos <b>movie-app</b> and <b>movie-files</b>.</div>
+    <div class="tip">The token stays only in this browser on this phone. It needs "Contents: Read and write" on <b>Nextflix-date</b> and <b>movie-files</b>.</div>
   </div>
 </div>
 
@@ -154,7 +154,7 @@
 
 <script>
 const OWNER = 'ahsansheikh12aa-cmyk';
-const APP_REPO = 'movie-app';
+const APP_REPO = 'Nextflix-date'; // Nextflix data repo
 const FILES_REPO = 'movie-files';
 const TAG = 'v1';
 const MOVIES_PATH = 'movies.json';
@@ -579,20 +579,35 @@ async function resolveVideoSource(file, link, partSlug, baseName, label) {
   return assetUrl(vName);
 }
 
-async function readMovies() {
-  const f = await gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH);
-  const list = JSON.parse(b64ToUtf8(f.content));
-  if (!Array.isArray(list)) throw new Error('movies.json is not a list');
-  return { list, sha: f.sha };
+function extractList(parsed) {
+  if (Array.isArray(parsed)) return { list: parsed, wrapKey: null, root: null };
+  if (parsed && typeof parsed === 'object') {
+    for (const k of ['movies', 'items', 'data', 'list']) {
+      if (Array.isArray(parsed[k])) return { list: parsed[k], wrapKey: k, root: parsed };
+    }
+  }
+  throw new Error(MOVIES_PATH + ' is not a valid list or object with a movies array');
 }
 
-async function writeMovies(list, sha, message) {
+function injectList(meta, nextList) {
+  if (!meta.wrapKey) return nextList;
+  return Object.assign({}, meta.root, { [meta.wrapKey]: nextList });
+}
+
+async function readMovies() {
+  const f = await gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH);
+  const parsed = JSON.parse(b64ToUtf8(f.content));
+  const meta = extractList(parsed);
+  return { list: meta.list, sha: f.sha, meta };
+}
+
+async function writeMovies(payloadObj, sha, message) {
   return gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message,
-      content: utf8ToB64(JSON.stringify(list, null, 2) + '\n'),
+      content: utf8ToB64(JSON.stringify(payloadObj, null, 2) + '\n'),
       sha
     })
   });
@@ -600,17 +615,18 @@ async function writeMovies(list, sha, message) {
 
 async function changeMovies(mutator, message) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { list, sha } = await readMovies();
-    const next = mutator(list);
+    const { list, sha, meta } = await readMovies();
+    const nextList = mutator(list);
+    const payloadObj = injectList(meta, nextList);
     try {
-      await writeMovies(next, sha, message);
-      return next;
+      await writeMovies(payloadObj, sha, message);
+      return nextList;
     } catch (e) {
       if (e.status === 409 && attempt === 0) continue;
       throw e;
     }
   }
-  throw new Error('Could not save movies.json');
+  throw new Error('Could not save ' + MOVIES_PATH);
 }
 
 function buildEntry(id, v, urls, episodes) {
@@ -695,7 +711,7 @@ $('go').onclick = async () => {
   busy = true; $('go').disabled = true;
   $('log').innerHTML = ''; $('log').classList.add('hide');
   try {
-    log('Checking GitHub...');
+    log('Checking GitHub (' + APP_REPO + ')...');
     const urls = {};
     const episodes = [];
 
@@ -732,16 +748,16 @@ $('go').onclick = async () => {
     }
 
     setBar(null);
-    log('Saving to movies.json...');
+    log('Saving to ' + APP_REPO + '/' + MOVIES_PATH + '...');
     const entry = buildEntry(slug, v, urls, episodes);
     await changeMovies((list) => upsert(list, entry), (isSeries ? 'Add series: ' : 'Add movie: ') + title);
-    log('DONE. "' + title + '" is saved. Open the app again in about 5 minutes.', 'ok');
+    log('DONE. "' + title + '" is saved in ' + APP_REPO + '. Open the app again in about 5 minutes.', 'ok');
     refreshList();
   } catch (e) {
     setBar(null);
     log('ERROR: ' + e.message, 'err');
     if (e.status === 401 || e.status === 403) {
-      log('The token may be wrong, expired, or without "Contents: Read and write" for both repos.', 'err');
+      log('The token may be wrong, expired, or without "Contents: Read and write" for ' + APP_REPO + ' and ' + FILES_REPO + '.', 'err');
     }
   } finally {
     busy = false; $('go').disabled = false;
@@ -751,11 +767,11 @@ $('go').onclick = async () => {
 async function refreshList() {
   const box = $('list');
   if (!token) { box.textContent = 'Save your token to load the list.'; return; }
-  box.textContent = 'Loading...';
+  box.textContent = 'Loading from ' + APP_REPO + '...';
   try {
     const { list } = await readMovies();
     box.innerHTML = '';
-    if (!list.length) { box.textContent = 'No items yet.'; return; }
+    if (!list.length) { box.textContent = 'No items yet in ' + APP_REPO + '.'; return; }
     list.forEach((m) => {
       const row = document.createElement('div');
       row.className = 'item';
@@ -769,7 +785,7 @@ async function refreshList() {
       const del = document.createElement('button');
       del.className = 'alt small'; del.textContent = 'Remove';
       del.onclick = async () => {
-        if (!confirm('Remove "' + (m.title || m.id) + '" from the app?\n(The video file stays on GitHub.)')) return;
+        if (!confirm('Remove "' + (m.title || m.id) + '" from ' + APP_REPO + '?\n(The video file stays on GitHub.)')) return;
         del.disabled = true;
         try {
           await changeMovies((l) => l.filter((x) => x.id !== m.id), 'Remove item: ' + (m.title || m.id));
