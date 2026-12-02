@@ -106,17 +106,17 @@
   <label class="check"><input type="checkbox" id="feat"> Show in the big banner on Home</label>
 
   <div id="movieVideoSection">
-    <label for="video">Video file (.mp4) *</label>
+    <label for="video">Video file (.mp4) — Direct upload up to 1 GB *</label>
     <input type="file" id="video" accept="video/mp4,video/*">
-    <div class="tip" id="videoInfo">Any size up to 2 GB. Big movies are sent in parts and take longer. Keep this page open.</div>
+    <div class="tip" id="videoInfo">Direct upload up to 1 GB (1024 MB). For files over 1 GB (1.5 GB, 2 GB+), paste a video link below. Keep this page open.</div>
 
-    <label for="videoUrl">Or paste a video link (for big movies)</label>
+    <label for="videoUrl">Or paste a video link (required if file is over 1 GB)</label>
     <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
   </div>
 
   <div id="episodesSection" class="ep-box hide">
     <h2>Episodes</h2>
-    <div class="tip">Add episodes one by one or create Episodes 1–10, then upload or paste a video link for each episode.</div>
+    <div class="tip">Direct upload up to 1 GB per episode; for files over 1 GB, paste a video link.</div>
     <div class="row" style="margin-top:10px">
       <button type="button" class="alt small" id="addEpBtn">+ Add episode</button>
       <button type="button" class="alt small" id="add10EpBtn">+ Add Episodes 1–10</button>
@@ -153,19 +153,17 @@
 </div>
 
 <script>
-// ---------------------------------------------------------------------
-// SETTINGS (already filled for your account)
-// ---------------------------------------------------------------------
 const OWNER = 'ahsansheikh12aa-cmyk';
-const APP_REPO = 'movie-app';       // holds movies.json
-const FILES_REPO = 'movie-files';   // holds the videos and pictures
-const TAG = 'v1';                   // release that holds the files
+const APP_REPO = 'movie-app';
+const FILES_REPO = 'movie-files';
+const TAG = 'v1';
 const MOVIES_PATH = 'movies.json';
 const API = 'https://api.github.com';
 
-// ---------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------
+const MAX_DIRECT_BYTES = 1024 * 1024 * 1024; // 1 GB limit for direct upload
+const PART = 20 * 1024 * 1024;
+const TMP_BRANCH = 'upload-tmp';
+
 const $ = (id) => document.getElementById(id);
 let token = '';
 try { token = localStorage.getItem('gh_token') || ''; } catch (e) { token = ''; }
@@ -191,9 +189,9 @@ function b64ToUtf8(b64) {
 }
 
 function fmtSize(n) {
-  if (n > 1e9) return (n / 1e9).toFixed(2) + ' GB';
-  if (n > 1e6) return (n / 1e6).toFixed(1) + ' MB';
-  return Math.max(1, Math.round(n / 1e3)) + ' KB';
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  return Math.max(1, Math.round(n / 1024)) + ' KB';
 }
 
 function log(msg, cls) {
@@ -233,9 +231,6 @@ async function gh(path, opts) {
   return data;
 }
 
-// ---------------------------------------------------------------------
-// Token
-// ---------------------------------------------------------------------
 function showToken() {
   $('tokenIn').classList.toggle('hide', !!token);
   $('tokenOut').classList.toggle('hide', !token);
@@ -244,28 +239,23 @@ $('saveTok').onclick = () => {
   const v = $('tok').value.trim();
   if (!v) return;
   token = v;
-  try { localStorage.setItem('gh_token', token); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('gh_token', token); } catch (e) {}
   $('tok').value = '';
   showToken();
   refreshList();
 };
 $('forgetBtn').onclick = () => {
   token = '';
-  try { localStorage.removeItem('gh_token'); } catch (e) { /* ignore */ }
+  try { localStorage.removeItem('gh_token'); } catch (e) {}
   showToken();
   $('list').textContent = 'Save your token to load the list.';
 };
 
-// ---------------------------------------------------------------------
-// Episodes UI
-// ---------------------------------------------------------------------
 function renumberEpisodes() {
   const cards = [...$('episodesList').querySelectorAll('.ep-card')];
   cards.forEach((card, idx) => {
     const numInput = card.querySelector('.ep-num');
-    if (numInput && !numInput.dataset.manual) {
-      numInput.value = idx + 1;
-    }
+    if (numInput && !numInput.dataset.manual) numInput.value = idx + 1;
     card.querySelector('.ep-label').textContent = 'Episode #' + (idx + 1);
   });
 }
@@ -295,13 +285,32 @@ function addEpisodeCard(preset) {
         <input type="text" class="ep-runtime" value="${preset.runtime || ''}" placeholder="42m">
       </div>
     </div>
-    <label>Video file (.mp4)</label>
+    <label>Video file (.mp4, up to 1 GB)</label>
     <input type="file" class="ep-file" accept="video/mp4,video/*">
-    <label>Or paste video link</label>
+    <div class="tip ep-size-tip">Max direct upload: 1 GB. For &gt; 1 GB, paste a link below.</div>
+    <label>Or paste video link (for &gt; 1 GB)</label>
     <input type="text" class="ep-url" value="${preset.video || ''}" placeholder="https://.../ep${num}.mp4">
   `;
   const numEl = card.querySelector('.ep-num');
+  const fileEl = card.querySelector('.ep-file');
+  const tipEl = card.querySelector('.ep-size-tip');
   numEl.oninput = () => { numEl.dataset.manual = '1'; };
+  fileEl.onchange = () => {
+    const f = fileEl.files[0];
+    if (!f) {
+      tipEl.textContent = 'Max direct upload: 1 GB. For > 1 GB, paste a link below.';
+      tipEl.className = 'tip ep-size-tip';
+      return;
+    }
+    if (f.size > MAX_DIRECT_BYTES) {
+      fileEl.value = '';
+      tipEl.textContent = `${f.name} (${fmtSize(f.size)}) is over 1 GB. Please paste a video link instead.`;
+      tipEl.className = 'tip ep-size-tip err';
+    } else {
+      tipEl.textContent = `${f.name} (${fmtSize(f.size)}) — Direct upload allowed (up to 1 GB).`;
+      tipEl.className = 'tip ep-size-tip ok';
+    }
+  };
   card.querySelector('.ep-del').onclick = () => {
     card.remove();
     renumberEpisodes();
@@ -312,9 +321,7 @@ function addEpisodeCard(preset) {
 $('addEpBtn').onclick = () => addEpisodeCard();
 $('add10EpBtn').onclick = () => {
   $('episodesList').innerHTML = '';
-  for (let i = 1; i <= 10; i++) {
-    addEpisodeCard({ number: i, title: 'Episode ' + i });
-  }
+  for (let i = 1; i <= 10; i++) addEpisodeCard({ number: i, title: 'Episode ' + i });
 };
 
 $('mediaType').onchange = () => {
@@ -322,15 +329,10 @@ $('mediaType').onchange = () => {
   $('movieVideoSection').classList.toggle('hide', isSeries);
   $('episodesSection').classList.toggle('hide', !isSeries);
   if (isSeries && $('episodesList').querySelectorAll('.ep-card').length === 0) {
-    for (let i = 1; i <= 10; i++) {
-      addEpisodeCard({ number: i, title: 'Episode ' + i });
-    }
+    for (let i = 1; i <= 10; i++) addEpisodeCard({ number: i, title: 'Episode ' + i });
   }
 };
 
-// ---------------------------------------------------------------------
-// Pictures: crop to poster (2:3) and banner (16:9)
-// ---------------------------------------------------------------------
 let posterBlob = null;
 let backBlob = null;
 let posterSource = null;
@@ -396,22 +398,33 @@ $('pic2').onchange = async (e) => {
   } catch (err) { alert(err.message); }
 };
 
-// frame from the video
 let videoEl = null;
 $('video').onchange = (e) => {
   const f = e.target.files[0];
   $('frameBox').classList.add('hide');
   videoEl = null;
-  if (!f) { $('videoInfo').textContent = ''; return; }
-  $('videoInfo').textContent = f.name + '  (' + fmtSize(f.size) + ')' +
-    (f.size > 2e9 ? '  - TOO BIG: GitHub allows up to 2 GB' : (f.size > 20 * 1024 * 1024 ? '  - big movie: it will be sent in parts (takes longer)' : '')) +
+  if (!f) {
+    $('videoInfo').textContent = 'Direct upload up to 1 GB (1024 MB). For files over 1 GB (1.5 GB, 2 GB+), paste a video link below. Keep this page open.';
+    $('videoInfo').className = 'tip';
+    return;
+  }
+  if (f.size > MAX_DIRECT_BYTES) {
+    e.target.value = '';
+    $('videoInfo').textContent = `${f.name} (${fmtSize(f.size)}) is over 1 GB. Direct upload is capped at 1 GB—please paste a video link below.`;
+    $('videoInfo').className = 'tip err';
+    return;
+  }
+  $('videoInfo').textContent = f.name + ' (' + fmtSize(f.size) + ') — Direct upload allowed (up to 1 GB). Keep this page open.' +
     (/\.mp4$/i.test(f.name) ? '' : '  - warning: not an .mp4 file');
+  $('videoInfo').className = 'tip ok';
+
   const v = document.createElement('video');
   v.muted = true; v.preload = 'metadata'; v.playsInline = true;
   v.src = URL.createObjectURL(f);
   v.onloadedmetadata = () => { videoEl = v; $('frameBox').classList.remove('hide'); };
   v.onerror = () => { videoEl = null; };
 };
+
 function seekVideo(v, t) {
   return new Promise((resolve) => {
     const done = () => { v.removeEventListener('seeked', done); resolve(); };
@@ -420,6 +433,7 @@ function seekVideo(v, t) {
     setTimeout(done, 4000);
   });
 }
+
 $('frameBtn').onclick = async () => {
   if (!videoEl) return;
   try {
@@ -432,9 +446,6 @@ $('frameBtn').onclick = async () => {
   } catch (err) { alert(err.message); }
 };
 
-// ---------------------------------------------------------------------
-// GitHub: upload & assemble
-// ---------------------------------------------------------------------
 function toB64(blob) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -456,7 +467,7 @@ function sendJson(method, url, obj, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
       else {
         let m = 'Upload failed (HTTP ' + xhr.status + ')';
-        try { m += ': ' + JSON.parse(xhr.responseText).message; } catch (e) { /* ignore */ }
+        try { m += ': ' + JSON.parse(xhr.responseText).message; } catch (e) {}
         const err = new Error(m); err.status = xhr.status; reject(err);
       }
     };
@@ -484,14 +495,12 @@ function assetUrl(name) {
   return 'https://' + OWNER + '.github.io/' + FILES_REPO + '/media/' + encodeURIComponent(name);
 }
 
-const PART = 20 * 1024 * 1024;
-const TMP_BRANCH = 'upload-tmp';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function bigUpload(file, slug, vName) {
   const repo = '/repos/' + OWNER + '/' + FILES_REPO;
-  log('Big video: ' + fmtSize(file.size) + '. It goes in parts, please keep this page open.');
-  try { await gh(repo + '/git/refs/heads/' + TMP_BRANCH, { method: 'DELETE' }); } catch (e) { /* none yet */ }
+  log('Direct upload (' + fmtSize(file.size) + ', max 1 GB) in parts. Keep this page open.');
+  try { await gh(repo + '/git/refs/heads/' + TMP_BRANCH, { method: 'DELETE' }); } catch (e) {}
   const main = await gh(repo + '/git/ref/heads/main');
   await gh(repo + '/git/refs', {
     method: 'POST',
@@ -541,18 +550,25 @@ async function bigUpload(file, slug, vName) {
         log('Video is ready on GitHub', 'ok');
         return;
       }
-    } catch (e) { /* keep waiting */ }
+    } catch (e) {}
   }
   throw new Error('Joining took too long. Check movie-files > Actions to see what happened.');
 }
 
 async function resolveVideoSource(file, link, partSlug, baseName, label) {
+  if (file && file.size > MAX_DIRECT_BYTES) {
+    if (!link) {
+      throw new Error(label + ' is over 1 GB (' + fmtSize(file.size) + '). Paste a video link instead.');
+    }
+  }
   if (link) {
     if (!/^https:\/\//.test(link)) throw new Error(label + ' link must start with https://');
     return link;
   }
   if (!file) return '';
-  if (file.size > 2e9) throw new Error(label + ' is bigger than 2 GB. GitHub does not allow it.');
+  if (file.size > MAX_DIRECT_BYTES) {
+    throw new Error(label + ' exceeds the 1 GB direct upload limit. Use a video link.');
+  }
   const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
   const vName = baseName + '.' + ext;
   if (file.size > 20 * 1024 * 1024) {
@@ -563,9 +579,6 @@ async function resolveVideoSource(file, link, partSlug, baseName, label) {
   return assetUrl(vName);
 }
 
-// ---------------------------------------------------------------------
-// GitHub: movies.json
-// ---------------------------------------------------------------------
 async function readMovies() {
   const f = await gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH);
   const list = JSON.parse(b64ToUtf8(f.content));
@@ -626,9 +639,6 @@ function upsert(list, entry) {
   return [entry].concat(list);
 }
 
-// ---------------------------------------------------------------------
-// Main action
-// ---------------------------------------------------------------------
 let busy = false;
 $('go').onclick = async () => {
   if (busy) return;
@@ -655,7 +665,11 @@ $('go').onclick = async () => {
   if (!isSeries) {
     movieFile = $('video').files[0];
     movieLink = $('videoUrl').value.trim();
-    if (!movieFile && !movieLink) { alert('Please choose the video file or paste a video link.'); return; }
+    if (movieFile && movieFile.size > MAX_DIRECT_BYTES && !movieLink) {
+      alert('Direct upload is limited to 1 GB. For files over 1 GB, please paste a video link.');
+      return;
+    }
+    if (!movieFile && !movieLink) { alert('Please choose a video file (up to 1 GB) or paste a video link.'); return; }
     if (movieLink && !/^https:\/\//.test(movieLink)) { alert('The link must start with https://'); return; }
   } else {
     epCards = [...$('episodesList').querySelectorAll('.ep-card')];
@@ -663,8 +677,12 @@ $('go').onclick = async () => {
     for (let i = 0; i < epCards.length; i++) {
       const f = epCards[i].querySelector('.ep-file').files[0];
       const u = epCards[i].querySelector('.ep-url').value.trim();
+      if (f && f.size > MAX_DIRECT_BYTES && !u) {
+        alert('Episode #' + (i + 1) + ': direct upload is max 1 GB. Paste a video link for larger files.');
+        return;
+      }
       if (!f && !u) {
-        alert('Episode #' + (i + 1) + ': choose a video file or paste a link.');
+        alert('Episode #' + (i + 1) + ': choose a video file (up to 1 GB) or paste a link.');
         return;
       }
       if (u && !/^https:\/\//.test(u)) {
@@ -730,9 +748,6 @@ $('go').onclick = async () => {
   }
 };
 
-// ---------------------------------------------------------------------
-// List with delete
-// ---------------------------------------------------------------------
 async function refreshList() {
   const box = $('list');
   if (!token) { box.textContent = 'Save your token to load the list.'; return; }
