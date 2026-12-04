@@ -25,6 +25,7 @@
   button:disabled { opacity:.5; }
   .row { display:flex; gap:10px; }
   .row > * { flex:1; }
+  .actions { display:flex; gap:6px; flex-shrink:0; }
   .check { display:flex; align-items:center; gap:8px; margin-top:12px; color:var(--txt); font-size:15px; }
   .check input { width:20px; height:20px; }
   .previews { display:flex; gap:12px; align-items:flex-start; margin-top:10px; }
@@ -44,7 +45,7 @@
 </head>
 <body>
 <h1>MOVIE ADMIN</h1>
-<p class="sub">Add movies to Nextflix-date from this phone.</p>
+<p class="sub">Add or edit movies in Nextflix-date from this phone.</p>
 
 <div class="card" id="tokenCard">
   <h2>1. GitHub token</h2>
@@ -61,7 +62,7 @@
 </div>
 
 <div class="card" id="formCard">
-  <h2>2. New movie</h2>
+  <h2 id="formHeading">2. New movie</h2>
 
   <label for="title">Title *</label>
   <input type="text" id="title" placeholder="Movie name">
@@ -117,6 +118,7 @@
   </div>
 
   <button id="go">Upload &amp; save</button>
+  <button class="alt hide" id="cancelEdit" type="button">Cancel edit</button>
   <div class="bar" id="bar"><div id="barFill"></div></div>
   <div class="log hide" id="log"></div>
 </div>
@@ -139,6 +141,8 @@ const TMP_BRANCH = 'upload-tmp';
 const $ = (id) => document.getElementById(id);
 let token = '';
 try { token = localStorage.getItem('gh_token') || ''; } catch (e) { token = ''; }
+
+let editingMovie = null;
 
 function slugify(s) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
@@ -221,6 +225,64 @@ $('forgetBtn').onclick = () => {
 let posterBlob = null;
 let backBlob = null;
 
+function clearPreviews() {
+  posterBlob = null;
+  backBlob = null;
+  $('pvPoster').getContext('2d').clearRect(0, 0, $('pvPoster').width, $('pvPoster').height);
+  $('pvBack').getContext('2d').clearRect(0, 0, $('pvBack').width, $('pvBack').height);
+}
+
+function resetFormToNew() {
+  editingMovie = null;
+  $('formHeading').textContent = '2. New movie';
+  $('go').textContent = 'Upload & save';
+  $('cancelEdit').classList.add('hide');
+  $('title').value = '';
+  $('desc').value = '';
+  $('cat').value = 'Movies';
+  $('year').value = '';
+  $('runtime').value = '';
+  $('lic').value = 'My own movie';
+  $('feat').checked = false;
+  $('video').value = '';
+  $('videoUrl').value = '';
+  $('pic').value = '';
+  $('pic2').value = '';
+  $('frameBox').classList.add('hide');
+  videoEl = null;
+  $('videoInfo').textContent = 'Choose a video file or paste a video link below.';
+  $('videoInfo').className = 'tip';
+  clearPreviews();
+}
+
+function startEditMovie(m) {
+  editingMovie = m;
+  $('formHeading').textContent = '2. Edit movie: ' + (m.title || m.id);
+  $('go').textContent = 'Update movie';
+  $('cancelEdit').classList.remove('hide');
+  $('title').value = m.title || '';
+  $('desc').value = m.description || '';
+  $('cat').value = m.category || 'Movies';
+  $('year').value = m.year || '';
+  $('runtime').value = m.runtime || '';
+  $('lic').value = m.license || 'My own movie';
+  $('feat').checked = !!m.featured;
+  $('video').value = '';
+  $('videoUrl').value = m.video || '';
+  $('pic').value = '';
+  $('pic2').value = '';
+  $('frameBox').classList.add('hide');
+  videoEl = null;
+  $('videoInfo').textContent = m.video
+    ? 'Current video link kept unless you choose a new file or link.'
+    : 'Choose a video file or paste a video link below.';
+  $('videoInfo').className = 'tip';
+  clearPreviews();
+  $('formCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('cancelEdit').onclick = resetFormToNew;
+
 function drawCover(ctx, src, sw, sh, w, h) {
   const scale = Math.max(w / sw, h / sh);
   const dw = sw * scale, dh = sh * scale;
@@ -281,7 +343,9 @@ $('video').onchange = (e) => {
   $('frameBox').classList.add('hide');
   videoEl = null;
   if (!f) {
-    $('videoInfo').textContent = 'Choose a video file or paste a video link below.';
+    $('videoInfo').textContent = editingMovie && editingMovie.video
+      ? 'Current video link kept unless you choose a new file or link.'
+      : 'Choose a video file or paste a video link below.';
     $('videoInfo').className = 'tip';
     return;
   }
@@ -431,19 +495,31 @@ $('go').onclick = async () => {
   const title = $('title').value.trim();
   if (!title) { alert('Please write the title.'); return; }
 
+  const isEditing = !!editingMovie;
+  const oldMovie = editingMovie || {};
   const file = $('video').files[0];
   const link = $('videoUrl').value.trim();
-  if (!file && !link) { alert('Choose a video file or paste a video link.'); return; }
-  if (link && !/^https:\/\//.test(link)) { alert('Link must start with https://'); return; }
+  const fallbackVideo = isEditing ? (oldMovie.video || '') : '';
 
-  busy = true; $('go').disabled = true;
+  if (!file && !link && !fallbackVideo) {
+    alert('Choose a video file or paste a video link.');
+    return;
+  }
+  if (link && !/^https:\/\//.test(link)) {
+    alert('Link must start with https://');
+    return;
+  }
+
+  busy = true; $('go').disabled = true; $('cancelEdit').disabled = true;
   $('log').innerHTML = ''; $('log').classList.add('hide');
 
   try {
-    const slug = slugify(title) || ('movie-' + Date.now());
-    let videoUrl = link;
+    const slug = (isEditing && oldMovie.id)
+      ? oldMovie.id
+      : (slugify(title) || ('movie-' + Date.now()));
+    let videoUrl = link || fallbackVideo;
 
-    if (!videoUrl && file) {
+    if (file) {
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const vName = slug + '.' + ext;
       if (file.size > PART) {
@@ -455,14 +531,14 @@ $('go').onclick = async () => {
       }
     }
 
-    let posterUrl = '';
+    let posterUrl = isEditing ? (oldMovie.poster || '') : '';
     if (posterBlob) {
       const pName = slug + '-poster.jpg';
       await putAsset(pName, posterBlob, 'poster');
       posterUrl = assetUrl(pName);
     }
 
-    let backUrl = '';
+    let backUrl = isEditing ? (oldMovie.backdrop || '') : '';
     if (backBlob) {
       const bName = slug + '-banner.jpg';
       await putAsset(bName, backBlob, 'banner');
@@ -472,7 +548,9 @@ $('go').onclick = async () => {
     setBar(null);
     log('Saving to ' + APP_REPO + '/' + MOVIES_PATH + '...');
     const { list, sha, raw, isArray } = await readMovies();
-    const entry = {
+    const runtimeVal = $('runtime').value.trim();
+
+    const entry = Object.assign({}, isEditing ? oldMovie : {}, {
       id: slug,
       title,
       description: $('desc').value.trim(),
@@ -481,23 +559,34 @@ $('go').onclick = async () => {
       category: $('cat').value.trim() || 'Movies',
       year: $('year').value.trim(),
       license: $('lic').value.trim(),
-      source: '',
+      source: isEditing ? (oldMovie.source || '') : '',
       featured: $('feat').checked
-    };
+    });
+
     if (backUrl) entry.backdrop = backUrl;
-    if ($('runtime').value.trim()) entry.runtime = $('runtime').value.trim();
+    else delete entry.backdrop;
 
-    const idx = list.findIndex((m) => m.id === entry.id);
-    const nextList = idx >= 0 ? list.map((m, i) => i === idx ? entry : m) : [entry].concat(list);
+    if (runtimeVal) entry.runtime = runtimeVal;
+    else delete entry.runtime;
 
-    await writeMovies(nextList, sha, 'Add movie: ' + title, raw, isArray);
+    const idx = isEditing
+      ? list.findIndex((m) => m.id === oldMovie.id)
+      : list.findIndex((m) => m.id === entry.id);
+
+    const nextList = idx >= 0
+      ? list.map((m, i) => i === idx ? entry : m)
+      : [entry].concat(list);
+
+    const commitMsg = isEditing ? ('Update movie: ' + title) : ('Add movie: ' + title);
+    await writeMovies(nextList, sha, commitMsg, raw, isArray);
     log('DONE. "' + title + '" saved in ' + APP_REPO + '.', 'ok');
+    resetFormToNew();
     refreshList();
   } catch (e) {
     setBar(null);
     log('ERROR: ' + e.message, 'err');
   } finally {
-    busy = false; $('go').disabled = false;
+    busy = false; $('go').disabled = false; $('cancelEdit').disabled = false;
   }
 };
 
@@ -515,20 +604,38 @@ async function refreshList() {
       const t = document.createElement('div');
       t.className = 't';
       const b = document.createElement('b'); b.textContent = m.title || m.id;
-      const s = document.createElement('span'); s.textContent = [m.year, m.category].filter(Boolean).join('  -  ');
+      const metaParts = [m.year, m.category, m.runtime].filter(Boolean);
+      const s = document.createElement('span'); s.textContent = metaParts.join('  -  ');
       t.appendChild(b); t.appendChild(s);
+
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.className = 'alt small';
+      editBtn.type = 'button';
+      editBtn.textContent = 'Edit';
+      editBtn.onclick = () => startEditMovie(m);
+
       const del = document.createElement('button');
-      del.className = 'alt small'; del.textContent = 'Remove';
+      del.className = 'alt small';
+      del.type = 'button';
+      del.textContent = 'Remove';
       del.onclick = async () => {
         if (!confirm('Remove "' + (m.title || m.id) + '"?')) return;
         del.disabled = true;
         try {
           const nextList = list.filter((x) => x.id !== m.id);
           await writeMovies(nextList, sha, 'Remove movie: ' + (m.title || m.id), raw, isArray);
+          if (editingMovie && editingMovie.id === m.id) resetFormToNew();
           refreshList();
         } catch (e) { alert(e.message); del.disabled = false; }
       };
-      row.appendChild(t); row.appendChild(del);
+
+      actions.appendChild(editBtn);
+      actions.appendChild(del);
+      row.appendChild(t);
+      row.appendChild(actions);
       box.appendChild(row);
     });
   } catch (e) {
