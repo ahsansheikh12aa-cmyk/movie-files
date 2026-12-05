@@ -4,17 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Movie Admin</title>
+<title>Movie &amp; Series Admin</title>
 <style>
   :root { --bg:#141414; --card:#1f1f1f; --line:#333; --red:#e50914; --txt:#fff; --mute:#9a9a9a; --ok:#46d369; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.4 system-ui, sans-serif; padding:16px; max-width:560px; margin:0 auto; }
   h1 { font-size:22px; margin:6px 0 2px; color:var(--red); letter-spacing:1px; }
   h2 { font-size:17px; margin:0 0 10px; }
+  h3 { font-size:15px; margin:0 0 8px; color:#fff; }
   p.sub { color:var(--mute); margin:0 0 16px; font-size:14px; }
   .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:14px; }
   label { display:block; font-size:13px; color:var(--mute); margin:12px 0 4px; }
-  input[type=text], input[type=password], textarea {
+  input[type=text], input[type=number], input[type=password], select, textarea {
     width:100%; background:#2a2a2a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:11px; font-size:16px; }
   textarea { min-height:84px; resize:vertical; }
   input[type=file] { width:100%; color:var(--mute); font-size:14px; }
@@ -39,13 +40,19 @@
   .item .t { flex:1; min-width:0; }
   .item .t b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .item .t span { color:var(--mute); font-size:12px; }
+  .ep-box { background:#171717; border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:10px; }
+  .ep-list { margin-top:10px; display:flex; flex-direction:column; gap:8px; }
+  .ep-row { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#252525; padding:9px 11px; border-radius:8px; }
+  .ep-row .info { min-width:0; flex:1; }
+  .ep-row .info b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ep-row .info span { display:block; font-size:12px; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .hide { display:none; }
   .tip { font-size:13px; color:var(--mute); margin-top:6px; }
 </style>
 </head>
 <body>
 <h1>MOVIE ADMIN</h1>
-<p class="sub">Add or edit movies in Nextflix-date from this phone.</p>
+<p class="sub">Add or edit movies and web series in Nextflix-date from this phone.</p>
 
 <div class="card" id="tokenCard">
   <h2>1. GitHub token</h2>
@@ -62,10 +69,16 @@
 </div>
 
 <div class="card" id="formCard">
-  <h2 id="formHeading">2. New movie</h2>
+  <h2 id="formHeading">2. New movie or series</h2>
+
+  <label for="contentType">Type</label>
+  <select id="contentType">
+    <option value="movie">Movie</option>
+    <option value="series">Web Series (Episodes)</option>
+  </select>
 
   <label for="title">Title *</label>
-  <input type="text" id="title" placeholder="Movie name">
+  <input type="text" id="title" placeholder="Movie or series name">
 
   <label for="desc">Description</label>
   <textarea id="desc" placeholder="Short story"></textarea>
@@ -83,8 +96,8 @@
 
   <div class="row">
     <div>
-      <label for="runtime">Length (optional)</label>
-      <input type="text" id="runtime" placeholder="1h 32m">
+      <label for="runtime">Length / Seasons (optional)</label>
+      <input type="text" id="runtime" placeholder="1h 32m or 1 Season">
     </div>
     <div>
       <label for="lic">License</label>
@@ -94,12 +107,48 @@
 
   <label class="check"><input type="checkbox" id="feat"> Show in the big banner on Home</label>
 
-  <label for="video">Video file (.mp4)</label>
-  <input type="file" id="video" accept="video/mp4,video/*">
-  <div class="tip" id="videoInfo">Choose a video file or paste a video link below.</div>
+  <!-- MOVIE VIDEO SECTION -->
+  <div id="movieVideoBox">
+    <label for="video">Video file (.mp4)</label>
+    <input type="file" id="video" accept="video/mp4,video/*">
+    <div class="tip" id="videoInfo">Choose a video file or paste a video link below.</div>
 
-  <label for="videoUrl">Or paste a video link</label>
-  <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
+    <label for="videoUrl">Or paste a video link</label>
+    <input type="text" id="videoUrl" placeholder="https://github.com/.../releases/download/v1/movie.mp4">
+  </div>
+
+  <!-- WEB SERIES EPISODES SECTION -->
+  <div id="seriesEpisodesBox" class="hide">
+    <div class="ep-box">
+      <h3>Episodes list (Episode 1, Episode 2, Episode 3...)</h3>
+      <div class="tip">Add or edit episodes below. Each episode can use a video file or an https:// video link.</div>
+
+      <div class="row">
+        <div>
+          <label for="epNum">Episode #</label>
+          <input type="number" id="epNum" min="1" value="1">
+        </div>
+        <div>
+          <label for="epLen">Length (optional)</label>
+          <input type="text" id="epLen" placeholder="42m">
+        </div>
+      </div>
+
+      <label for="epTitle">Episode title *</label>
+      <input type="text" id="epTitle" placeholder="Episode 1">
+
+      <label for="epFile">Episode video file (.mp4)</label>
+      <input type="file" id="epFile" accept="video/mp4,video/*">
+      <div class="tip" id="epFileInfo">Choose an episode file or paste an episode video link below.</div>
+
+      <label for="epUrl">Or paste episode video link</label>
+      <input type="text" id="epUrl" placeholder="https://github.com/.../releases/download/v1/ep1.mp4">
+
+      <button class="alt" id="addEpBtn" type="button">+ Add episode to list</button>
+
+      <div class="ep-list" id="epList"></div>
+    </div>
+  </div>
 
   <label for="pic">Poster picture</label>
   <input type="file" id="pic" accept="image/*">
@@ -124,7 +173,7 @@
 </div>
 
 <div class="card">
-  <h2>Movies in Nextflix-date</h2>
+  <h2>Movies &amp; series in Nextflix-date</h2>
   <div id="list" class="tip">Save your token to load the list.</div>
 </div>
 
@@ -142,7 +191,8 @@ const $ = (id) => document.getElementById(id);
 let token = '';
 try { token = localStorage.getItem('gh_token') || ''; } catch (e) { token = ''; }
 
-let editingMovie = null;
+let editingItem = null;
+let draftEpisodes = [];
 
 function slugify(s) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
@@ -222,6 +272,100 @@ $('forgetBtn').onclick = () => {
   $('list').textContent = 'Save your token to load the list.';
 };
 
+function syncTypeUI() {
+  const isSeries = $('contentType').value === 'series';
+  $('movieVideoBox').classList.toggle('hide', isSeries);
+  $('seriesEpisodesBox').classList.toggle('hide', !isSeries);
+  if (!editingItem) {
+    $('cat').value = isSeries ? 'Series' : 'Movies';
+  }
+}
+$('contentType').onchange = syncTypeUI;
+
+function renderEpisodes() {
+  const box = $('epList');
+  box.innerHTML = '';
+  if (!draftEpisodes.length) {
+    const empty = document.createElement('div');
+    empty.className = 'tip';
+    empty.textContent = 'No episodes added yet.';
+    box.appendChild(empty);
+    return;
+  }
+  draftEpisodes.sort((a, b) => (a.episode || 0) - (b.episode || 0));
+  draftEpisodes.forEach((ep, idx) => {
+    const row = document.createElement('div');
+    row.className = 'ep-row';
+
+    const info = document.createElement('div');
+    info.className = 'info';
+    const b = document.createElement('b');
+    b.textContent = 'Ep ' + ep.episode + ': ' + (ep.title || ('Episode ' + ep.episode));
+    const sp = document.createElement('span');
+    sp.textContent = ep._file
+      ? ('New file: ' + ep._file.name + ' (' + fmtSize(ep._file.size) + ')')
+      : (ep.video || 'No video set');
+    info.appendChild(b);
+    info.appendChild(sp);
+
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'alt small';
+    rm.textContent = 'Remove';
+    rm.onclick = () => {
+      draftEpisodes.splice(idx, 1);
+      $('epNum').value = String(draftEpisodes.length + 1);
+      renderEpisodes();
+    };
+
+    row.appendChild(info);
+    row.appendChild(rm);
+    box.appendChild(row);
+  });
+}
+
+$('epFile').onchange = (e) => {
+  const f = e.target.files[0];
+  $('epFileInfo').textContent = f
+    ? (f.name + ' (' + fmtSize(f.size) + ')')
+    : 'Choose an episode file or paste an episode video link below.';
+  $('epFileInfo').className = f ? 'tip ok' : 'tip';
+};
+
+$('addEpBtn').onclick = () => {
+  const epNum = parseInt($('epNum').value, 10) || (draftEpisodes.length + 1);
+  const epTitle = $('epTitle').value.trim() || ('Episode ' + epNum);
+  const epLen = $('epLen').value.trim();
+  const epFile = $('epFile').files[0] || null;
+  const epUrl = $('epUrl').value.trim();
+
+  if (!epFile && !epUrl) {
+    alert('Choose an episode video file or paste an episode video link.');
+    return;
+  }
+  if (epUrl && !/^https:\/\//.test(epUrl)) {
+    alert('Episode link must start with https://');
+    return;
+  }
+
+  draftEpisodes.push({
+    episode: epNum,
+    title: epTitle,
+    runtime: epLen,
+    video: epUrl,
+    _file: epFile
+  });
+
+  $('epNum').value = String(epNum + 1);
+  $('epTitle').value = '';
+  $('epLen').value = '';
+  $('epFile').value = '';
+  $('epUrl').value = '';
+  $('epFileInfo').textContent = 'Choose an episode file or paste an episode video link below.';
+  $('epFileInfo').className = 'tip';
+  renderEpisodes();
+};
+
 let posterBlob = null;
 let backBlob = null;
 
@@ -233,10 +377,12 @@ function clearPreviews() {
 }
 
 function resetFormToNew() {
-  editingMovie = null;
-  $('formHeading').textContent = '2. New movie';
+  editingItem = null;
+  draftEpisodes = [];
+  $('formHeading').textContent = '2. New movie or series';
   $('go').textContent = 'Upload & save';
   $('cancelEdit').classList.add('hide');
+  $('contentType').value = 'movie';
   $('title').value = '';
   $('desc').value = '';
   $('cat').value = 'Movies';
@@ -246,6 +392,13 @@ function resetFormToNew() {
   $('feat').checked = false;
   $('video').value = '';
   $('videoUrl').value = '';
+  $('epNum').value = '1';
+  $('epTitle').value = '';
+  $('epLen').value = '';
+  $('epFile').value = '';
+  $('epUrl').value = '';
+  $('epFileInfo').textContent = 'Choose an episode file or paste an episode video link below.';
+  $('epFileInfo').className = 'tip';
   $('pic').value = '';
   $('pic2').value = '';
   $('frameBox').classList.add('hide');
@@ -253,31 +406,49 @@ function resetFormToNew() {
   $('videoInfo').textContent = 'Choose a video file or paste a video link below.';
   $('videoInfo').className = 'tip';
   clearPreviews();
+  syncTypeUI();
+  renderEpisodes();
 }
 
-function startEditMovie(m) {
-  editingMovie = m;
-  $('formHeading').textContent = '2. Edit movie: ' + (m.title || m.id);
-  $('go').textContent = 'Update movie';
+function startEditItem(m) {
+  editingItem = m;
+  const isSeries = m.type === 'series' || Array.isArray(m.episodes);
+  $('formHeading').textContent = '2. Edit ' + (isSeries ? 'series: ' : 'movie: ') + (m.title || m.id);
+  $('go').textContent = isSeries ? 'Update series' : 'Update movie';
   $('cancelEdit').classList.remove('hide');
+  $('contentType').value = isSeries ? 'series' : 'movie';
   $('title').value = m.title || '';
   $('desc').value = m.description || '';
-  $('cat').value = m.category || 'Movies';
+  $('cat').value = m.category || (isSeries ? 'Series' : 'Movies');
   $('year').value = m.year || '';
   $('runtime').value = m.runtime || '';
   $('lic').value = m.license || 'My own movie';
   $('feat').checked = !!m.featured;
   $('video').value = '';
-  $('videoUrl').value = m.video || '';
+  $('videoUrl').value = isSeries ? '' : (m.video || '');
   $('pic').value = '';
   $('pic2').value = '';
   $('frameBox').classList.add('hide');
   videoEl = null;
-  $('videoInfo').textContent = m.video
+  $('videoInfo').textContent = (!isSeries && m.video)
     ? 'Current video link kept unless you choose a new file or link.'
     : 'Choose a video file or paste a video link below.';
   $('videoInfo').className = 'tip';
+
+  draftEpisodes = isSeries && Array.isArray(m.episodes)
+    ? m.episodes.map((ep, i) => ({
+        episode: ep.episode || (i + 1),
+        title: ep.title || ('Episode ' + (ep.episode || (i + 1))),
+        runtime: ep.runtime || '',
+        video: ep.video || '',
+        _file: null
+      }))
+    : [];
+  $('epNum').value = String(draftEpisodes.length + 1);
+
   clearPreviews();
+  syncTypeUI();
+  renderEpisodes();
   $('formCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -343,7 +514,7 @@ $('video').onchange = (e) => {
   $('frameBox').classList.add('hide');
   videoEl = null;
   if (!f) {
-    $('videoInfo').textContent = editingMovie && editingMovie.video
+    $('videoInfo').textContent = editingItem && editingItem.video
       ? 'Current video link kept unless you choose a new file or link.'
       : 'Choose a video file or paste a video link below.';
     $('videoInfo').className = 'tip';
@@ -468,6 +639,17 @@ async function bigUpload(file, slug, vName) {
   throw new Error('Joining took too long.');
 }
 
+async function uploadVideoFile(file, slug, fileSlug, label) {
+  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+  const vName = fileSlug + '.' + ext;
+  if (file.size > PART) {
+    await bigUpload(file, slug, vName);
+    return 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(vName);
+  }
+  await putAsset(vName, file, label || 'video');
+  return assetUrl(vName);
+}
+
 async function readMovies() {
   const f = await gh('/repos/' + OWNER + '/' + APP_REPO + '/contents/' + MOVIES_PATH);
   const data = JSON.parse(b64ToUtf8(f.content));
@@ -495,50 +677,77 @@ $('go').onclick = async () => {
   const title = $('title').value.trim();
   if (!title) { alert('Please write the title.'); return; }
 
-  const isEditing = !!editingMovie;
-  const oldMovie = editingMovie || {};
+  const isSeries = $('contentType').value === 'series';
+  const isEditing = !!editingItem;
+  const oldItem = editingItem || {};
   const file = $('video').files[0];
   const link = $('videoUrl').value.trim();
-  const fallbackVideo = isEditing ? (oldMovie.video || '') : '';
+  const fallbackVideo = (!isSeries && isEditing) ? (oldItem.video || '') : '';
 
-  if (!file && !link && !fallbackVideo) {
-    alert('Choose a video file or paste a video link.');
-    return;
-  }
-  if (link && !/^https:\/\//.test(link)) {
-    alert('Link must start with https://');
-    return;
+  if (!isSeries) {
+    if (!file && !link && !fallbackVideo) {
+      alert('Choose a video file or paste a video link.');
+      return;
+    }
+    if (link && !/^https:\/\//.test(link)) {
+      alert('Link must start with https://');
+      return;
+    }
+  } else {
+    if (!draftEpisodes.length) {
+      alert('Please add at least one episode for this series.');
+      return;
+    }
   }
 
   busy = true; $('go').disabled = true; $('cancelEdit').disabled = true;
   $('log').innerHTML = ''; $('log').classList.add('hide');
 
   try {
-    const slug = (isEditing && oldMovie.id)
-      ? oldMovie.id
-      : (slugify(title) || ('movie-' + Date.now()));
-    let videoUrl = link || fallbackVideo;
+    const slug = (isEditing && oldItem.id)
+      ? oldItem.id
+      : (slugify(title) || ((isSeries ? 'series-' : 'movie-') + Date.now()));
 
-    if (file) {
-      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-      const vName = slug + '.' + ext;
-      if (file.size > PART) {
-        await bigUpload(file, slug, vName);
-        videoUrl = 'https://github.com/' + OWNER + '/' + FILES_REPO + '/releases/download/' + TAG + '/' + encodeURIComponent(vName);
-      } else {
-        await putAsset(vName, file, 'video');
-        videoUrl = assetUrl(vName);
+    let videoUrl = link || fallbackVideo;
+    let finalEpisodes = [];
+
+    if (!isSeries) {
+      if (file) {
+        videoUrl = await uploadVideoFile(file, slug, slug, 'video');
       }
+    } else {
+      const sortedEps = draftEpisodes.slice().sort((a, b) => (a.episode || 0) - (b.episode || 0));
+      for (let i = 0; i < sortedEps.length; i++) {
+        const ep = sortedEps[i];
+        const epNum = ep.episode || (i + 1);
+        let epVideoUrl = ep.video || '';
+        if (ep._file) {
+          epVideoUrl = await uploadVideoFile(
+            ep._file,
+            slug + '-ep-' + epNum,
+            slug + '-ep-' + epNum,
+            'Episode ' + epNum + ' video'
+          );
+        }
+        const epObj = {
+          episode: epNum,
+          title: ep.title || ('Episode ' + epNum),
+          video: epVideoUrl
+        };
+        if (ep.runtime) epObj.runtime = ep.runtime;
+        finalEpisodes.push(epObj);
+      }
+      videoUrl = (finalEpisodes[0] && finalEpisodes[0].video) || '';
     }
 
-    let posterUrl = isEditing ? (oldMovie.poster || '') : '';
+    let posterUrl = isEditing ? (oldItem.poster || '') : '';
     if (posterBlob) {
       const pName = slug + '-poster.jpg';
       await putAsset(pName, posterBlob, 'poster');
       posterUrl = assetUrl(pName);
     }
 
-    let backUrl = isEditing ? (oldMovie.backdrop || '') : '';
+    let backUrl = isEditing ? (oldItem.backdrop || '') : '';
     if (backBlob) {
       const bName = slug + '-banner.jpg';
       await putAsset(bName, backBlob, 'banner');
@@ -550,18 +759,25 @@ $('go').onclick = async () => {
     const { list, sha, raw, isArray } = await readMovies();
     const runtimeVal = $('runtime').value.trim();
 
-    const entry = Object.assign({}, isEditing ? oldMovie : {}, {
+    const entry = Object.assign({}, isEditing ? oldItem : {}, {
       id: slug,
+      type: isSeries ? 'series' : 'movie',
       title,
       description: $('desc').value.trim(),
       poster: posterUrl,
       video: videoUrl,
-      category: $('cat').value.trim() || 'Movies',
+      category: $('cat').value.trim() || (isSeries ? 'Series' : 'Movies'),
       year: $('year').value.trim(),
       license: $('lic').value.trim(),
-      source: isEditing ? (oldMovie.source || '') : '',
+      source: isEditing ? (oldItem.source || '') : '',
       featured: $('feat').checked
     });
+
+    if (isSeries) {
+      entry.episodes = finalEpisodes;
+    } else {
+      delete entry.episodes;
+    }
 
     if (backUrl) entry.backdrop = backUrl;
     else delete entry.backdrop;
@@ -570,14 +786,16 @@ $('go').onclick = async () => {
     else delete entry.runtime;
 
     const idx = isEditing
-      ? list.findIndex((m) => m.id === oldMovie.id)
+      ? list.findIndex((m) => m.id === oldItem.id)
       : list.findIndex((m) => m.id === entry.id);
 
     const nextList = idx >= 0
       ? list.map((m, i) => i === idx ? entry : m)
       : [entry].concat(list);
 
-    const commitMsg = isEditing ? ('Update movie: ' + title) : ('Add movie: ' + title);
+    const commitMsg = isEditing
+      ? ('Update ' + (isSeries ? 'series: ' : 'movie: ') + title)
+      : ('Add ' + (isSeries ? 'series: ' : 'movie: ') + title);
     await writeMovies(nextList, sha, commitMsg, raw, isArray);
     log('DONE. "' + title + '" saved in ' + APP_REPO + '.', 'ok');
     resetFormToNew();
@@ -599,12 +817,14 @@ async function refreshList() {
     box.innerHTML = '';
     if (!list.length) { box.textContent = 'No movies yet in ' + APP_REPO + '.'; return; }
     list.forEach((m) => {
+      const isSeries = m.type === 'series' || Array.isArray(m.episodes);
       const row = document.createElement('div');
       row.className = 'item';
       const t = document.createElement('div');
       t.className = 't';
       const b = document.createElement('b'); b.textContent = m.title || m.id;
-      const metaParts = [m.year, m.category, m.runtime].filter(Boolean);
+      const epCount = isSeries && Array.isArray(m.episodes) ? (m.episodes.length + ' eps') : '';
+      const metaParts = [isSeries ? 'Series' : '', epCount, m.year, m.category, m.runtime].filter(Boolean);
       const s = document.createElement('span'); s.textContent = metaParts.join('  -  ');
       t.appendChild(b); t.appendChild(s);
 
@@ -615,7 +835,7 @@ async function refreshList() {
       editBtn.className = 'alt small';
       editBtn.type = 'button';
       editBtn.textContent = 'Edit';
-      editBtn.onclick = () => startEditMovie(m);
+      editBtn.onclick = () => startEditItem(m);
 
       const del = document.createElement('button');
       del.className = 'alt small';
@@ -626,8 +846,8 @@ async function refreshList() {
         del.disabled = true;
         try {
           const nextList = list.filter((x) => x.id !== m.id);
-          await writeMovies(nextList, sha, 'Remove movie: ' + (m.title || m.id), raw, isArray);
-          if (editingMovie && editingMovie.id === m.id) resetFormToNew();
+          await writeMovies(nextList, sha, 'Remove item: ' + (m.title || m.id), raw, isArray);
+          if (editingItem && editingItem.id === m.id) resetFormToNew();
           refreshList();
         } catch (e) { alert(e.message); del.disabled = false; }
       };
@@ -643,6 +863,8 @@ async function refreshList() {
   }
 }
 
+syncTypeUI();
+renderEpisodes();
 showToken();
 if (token) refreshList();
 </script>
